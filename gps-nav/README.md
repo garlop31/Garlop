@@ -1,5 +1,8 @@
 # Garlop GPS — navigation GPS (React Native / Expo, plateforme HERE)
 
+> **Version web (iPhone, Android, ordinateur)** : https://garlop31.github.io/Garlop/gps/ — à ouvrir dans le
+> navigateur, puis « Sur l'écran d'accueil ». Le **même code** servira à l'application mobile (iOS/Android) plus tard.
+
 Application de navigation en français, interface type Waze : carte plein écran en thème sombre, recherche flottante,
 panneaux coulissants, gros boutons utilisables en conduite. Données : **HERE** (tier gratuit « Base »).
 
@@ -15,13 +18,47 @@ panneaux coulissants, gros boutons utilisables en conduite. Données : **HERE** 
 
 ---
 
+## 0. Version web (PWA)
+
+Le même code tourne dans un navigateur grâce à Expo (react-native-web). Seuls quelques fichiers ont une variante
+web, choisie automatiquement par leur extension `.web.ts(x)` :
+
+| Fichier web | Rôle |
+|---|---|
+| `src/components/MapCanvas.web.tsx` | Carte MapLibre GL JS (même interface que la carte native) ; compte exactement les tuiles HERE |
+| `src/services/storage/storage.web.ts` | Stockage protégé : localStorage + copie IndexedDB horodatée, réparation automatique |
+| `src/services/storage/backupFile.web.ts` | Export (partage iPhone → Fichiers, ou téléchargement) et import de fichier |
+| `public/` | Page HTML, manifeste, icônes, service worker (`sw.js`, portée `/Garlop/gps/`) |
+
+**Clé API** : le dépôt étant public, la version web ne contient aucune clé. Elle se saisit dans l'écran de
+configuration, est vérifiée, puis gardée **sur l'appareil uniquement** (et dans la copie de secours).
+
+**Publier une nouvelle version** :
+```bash
+cd gps-nav
+npm run deploy:web     # construit dans dist-web/ puis copie dans ../gps (vérifie qu'aucune clé n'y figure)
+git add ../gps && git commit -m "Publie la version web" && git push
+```
+GitHub Pages sert la branche `main` : la nouvelle version est en ligne une fois le commit sur `main`.
+
+**Limites du web sur iPhone** : le GPS et la voix s'arrêtent si l'écran se verrouille ou si l'on change d'app ;
+la voix est débloquée par le bouton « Démarrer » (exigence de Safari).
+
+### Protection des données (web et mobile)
+- Double copie localStorage + IndexedDB ; la plus récente gagne, l'autre est réparée.
+- Demande de stockage persistant (`navigator.storage.persist()`).
+- **Réglages › Mes données** : état (protégé, copie de secours, dernier enregistrement), **Exporter** (clé API
+  exclue par défaut), **Importer un fichier**, **Coller** une sauvegarde (fusion, rien n'est supprimé), rappel si
+  aucune sauvegarde depuis 30 jours. Message d'erreur si un enregistrement échoue.
+- Conseil affiché une fois : « Protéger le site » dans DuckDuckGo, ou écran d'accueil dans Safari.
+
 ## 1. Variables d'environnement
 
 Copie `.env.example` en `.env` (le fichier `.env` est ignoré par git) :
 
 | Variable | Obligatoire | Rôle |
 |---|---|---|
-| `EXPO_PUBLIC_HERE_API_KEY` | **oui** | Clé API HERE. Jamais écrite en dur dans le code : lue dans `src/config/env.ts`. |
+| `EXPO_PUBLIC_HERE_API_KEY` | non | Clé API HERE pour le développement. Sinon, elle est saisie dans l'app (obligatoire pour la version web publique). Jamais écrite en dur dans le code. |
 | `EXPO_PUBLIC_HERE_MONTHLY_QUOTA` | non (250000) | Quota mensuel utilisé pour l'estimation de consommation dans les réglages. |
 | `EXPO_PUBLIC_DEFAULT_CENTER` | non (`48.8566,2.3522`) | Centre de la carte tant que le GPS n'a pas répondu (`lat,lng`). |
 
@@ -136,6 +173,11 @@ src/hooks/                   useAutocomplete, useHomeEta, useQuota, useDebounce
 src/components/              MapCanvas, SearchBar, SlidingPanel, HomePanel, RoutePanel, IncidentCard…
 src/screens/                 SetupScreen, MapScreen, NavigationScreen, SettingsScreen
 ```
+
+## Feuille de route
+- **Application mobile iOS/Android** (prévue) : build EAS (compte Apple Developer pour l'iPhone), icônes natives,
+  guidage écran verrouillé (`expo-task-manager`), choix de fichier natif pour l'import de sauvegarde.
+- Éventuellement : comptes et synchronisation en ligne entre appareils.
 
 ## Limites connues
 - Le guidage fonctionne application ouverte (premier plan). Le guidage écran verrouillé demanderait la localisation

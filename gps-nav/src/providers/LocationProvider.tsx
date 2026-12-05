@@ -13,6 +13,8 @@ import {
 
 interface Ctx {
   permission: PermissionState;
+  /** Autorisé, mais aucune position reçue depuis un moment (GPS coupé, signal absent). */
+  noSignal: boolean;
   position: Position | null;
   error: string | null;
   request: () => Promise<void>;
@@ -26,6 +28,16 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const [position, setPosition] = useState<Position | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [precision, setPrecision] = useState<Precision>('normal');
+  const [noSignal, setNoSignal] = useState(false);
+
+  useEffect(() => {
+    if (permission !== 'granted' || position) {
+      setNoSignal(false);
+      return;
+    }
+    const t = setTimeout(() => setNoSignal(true), 12_000);
+    return () => clearTimeout(t);
+  }, [permission, position]);
   const stopRef = useRef<(() => void) | null>(null);
 
   const request = useCallback(async () => {
@@ -70,8 +82,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   }, [permission, precision]);
 
   const value = useMemo<Ctx>(
-    () => ({ permission, position, error, request, openSettings: openAppSettings, setPrecision }),
-    [permission, position, error, request],
+    () => ({ permission, noSignal, position, error, request, openSettings: openAppSettings, setPrecision }),
+    [permission, noSignal, position, error, request],
   );
   return <LocationContext.Provider value={value}>{children}</LocationContext.Provider>;
 }

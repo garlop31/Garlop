@@ -1,5 +1,6 @@
 /** Synthèse vocale native (TTS) en français. */
 import * as Speech from 'expo-speech';
+import { Platform } from 'react-native';
 
 let enabled = true;
 let lastText = '';
@@ -22,5 +23,20 @@ export const speech = {
   },
   stop() {
     void Speech.stop();
+  },
+  /**
+   * Safari (iPhone) n'autorise la synthèse vocale qu'après un geste de
+   * l'utilisateur : à appeler directement dans le gestionnaire du bouton « Démarrer ».
+   */
+  unlock() {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      u.lang = 'fr-FR';
+      window.speechSynthesis.speak(u);
+    } catch {
+      /* ignoré */
+    }
   },
 };

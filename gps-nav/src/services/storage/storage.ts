@@ -1,8 +1,11 @@
 /**
- * Service de stockage local (AsyncStorage) : JSON typé + écriture différée.
+ * Service de stockage local — version NATIVE (iOS/Android) : AsyncStorage,
+ * qui n'est pas effacé par un navigateur. La version web (storage.web.ts)
+ * double chaque écriture dans IndexedDB. Même API pour les deux.
  * Toutes les clés de l'app sont préfixées par « gps. ».
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { patchStorageStatus } from './storageStatus';
 
 const PREFIX = 'gps.';
 
@@ -18,8 +21,10 @@ export async function readJSON<T>(key: string, fallback: T): Promise<T> {
 export async function writeJSON(key: string, value: unknown): Promise<void> {
   try {
     await AsyncStorage.setItem(PREFIX + key, JSON.stringify(value));
+    patchStorageStatus({ lastSave: Date.now(), lastError: null });
   } catch (e) {
     console.warn('[storage] écriture impossible', key, e);
+    patchStorageStatus({ lastError: 'Sauvegarde locale impossible (stockage plein ?)' });
   }
 }
 
@@ -53,4 +58,10 @@ export function debouncedWriter(key: string, delayMs = 1500) {
       void writeJSON(key, pending);
     }, delayMs);
   };
+}
+
+/** Sur mobile, le stockage de l'app est déjà persistant. */
+export async function requestPersistence(): Promise<boolean | null> {
+  patchStorageStatus({ persisted: true });
+  return true;
 }

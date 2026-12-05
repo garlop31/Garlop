@@ -1,3 +1,7 @@
+> Ce dépôt contient deux applications : **Onde** (ci-dessous, à la racine) et **Garlop GPS**
+> (navigation, code dans [`gps-nav/`](gps-nav/README.md), version web publiée dans `gps/` →
+> https://garlop31.github.io/Garlop/gps/).
+
 # Onde — recherche et écoute musicale (PWA)
 
 Application React autonome, sans backend. Les résultats viennent uniquement de YouTube et la lecture se fait dans l'app via le lecteur YouTube IFrame, sans ouvrir YouTube.
@@ -53,4 +57,12 @@ Limites dues à la plateforme, pas au code : un iframe YouTube est un lecteur ti
 
 ## Données locales
 
-Tout est dans `localStorage` (clés `onde.*`) : playlists, réglages, clé API, dernière file, position, volume. Aucun compte, aucune donnée envoyée à un serveur autre que YouTube et les services de recherche listés plus haut.
+Tout est enregistré sur l'appareil (clés `onde.*`) : playlists, réglages, clé API, dernière file, position, volume. Aucun compte, aucune donnée envoyée à un serveur autre que YouTube et les services de recherche listés plus haut.
+
+**Protection contre les pertes** (`src/lib/storage.js`, `src/components/DataSection.js`) :
+- chaque enregistrement important est fait en **double** : `localStorage` + une copie horodatée dans **IndexedDB** ; au démarrage, la version la plus récente est restaurée si l'une des deux a été vidée ;
+- l'app demande au navigateur un **stockage persistant** ;
+- **Réglages › Mes données** : état de la protection, **export** d'une sauvegarde (sur iPhone : « Enregistrer dans Fichiers »), copie en texte, **import** par fichier ou collage (fusion, rien n'est supprimé), rappel si aucune sauvegarde depuis 30 jours ;
+- un message s'affiche si un enregistrement échoue.
+
+Rien ne protège contre un effacement volontaire des données du navigateur. Dans **DuckDuckGo**, active « Protéger le site » (menu « … ») ; dans **Safari**, ajoute Onde à l'écran d'accueil. Et exporte une sauvegarde de temps en temps.

@@ -26,7 +26,14 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single",
+      "name": "Garlop GPS",
+      "shortName": "GPS",
+      "lang": "fr",
+      "themeColor": "#0b0e14",
+      "backgroundColor": "#0b0e14"
     },
     "plugins": [
       "@maplibre/maplibre-react-native",
@@ -36,6 +43,9 @@
           "locationWhenInUsePermission": "Garlop GPS utilise ta position pour afficher la carte, calculer les itinéraires et te guider."
         }
       ]
-    ]
+    ],
+    "experiments": {
+      "baseUrl": "/Garlop/gps"
+    }
   }
 }

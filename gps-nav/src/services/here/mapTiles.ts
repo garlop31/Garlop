@@ -3,13 +3,14 @@
  * Les tuiles sont mises en cache sur le disque par MapLibre (cache natif).
  */
 import type { StyleSpecification } from '@maplibre/maplibre-react-native';
-import { ENV } from '../../config/env';
+import { Platform } from 'react-native';
+import { getApiKey } from '../../config/apiKey';
 import { quota } from '../storage/quotaService';
 
 export function hereRasterStyle(hereStyle: string, background: string): StyleSpecification {
   const url =
     `https://maps.hereapi.com/v3/base/mc/{z}/{x}/{y}/png8` +
-    `?style=${hereStyle}&size=512&lang=fr&apiKey=${encodeURIComponent(ENV.hereApiKey)}`;
+    `?style=${hereStyle}&size=512&lang=fr&apiKey=${encodeURIComponent(getApiKey())}`;
   return {
     version: 8,
     sources: {
@@ -36,6 +37,8 @@ export function hereRasterStyle(hereStyle: string, background: string): StyleSpe
  */
 let lastZoom = -1;
 export function estimateTilesForViewChange(zoom: number) {
+  // Sur le web, chaque tuile est comptée exactement par MapCanvas.web.tsx
+  if (Platform.OS === 'web') return;
   const zoomChanged = Math.abs(zoom - lastZoom) >= 0.5;
   lastZoom = zoom;
   quota.record('mapTiles', zoomChanged ? 15 : 5);

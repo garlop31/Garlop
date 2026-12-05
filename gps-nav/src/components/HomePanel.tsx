@@ -1,5 +1,6 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useDialog } from '../providers/DialogProvider';
 import { useHomeEta } from '../hooks/useHomeEta';
 import { useFavorites, type Favorite, type FavoriteKind } from '../providers/FavoritesProvider';
 import { usePalette } from '../providers/SettingsProvider';
@@ -20,6 +21,7 @@ export function HomePanel({ onGo, onDefine }: Props) {
   const p = usePalette();
   const { favorites, history, home, work, removeFavorite, removeFromHistory } = useFavorites();
   const { route: homeRoute } = useHomeEta();
+  const { choose } = useDialog();
   const others = favorites.filter((f) => f.kind === 'other');
 
   const chip = (kind: 'home' | 'work', fav: Favorite | undefined) => {
@@ -32,11 +34,15 @@ export function HomePanel({ onGo, onDefine }: Props) {
         onPress={() => (fav ? onGo(fav.place) : onDefine(kind))}
         onLongPress={() =>
           fav &&
-          Alert.alert(fav.name, 'Que veux-tu faire ?', [
-            { text: 'Modifier l’adresse', onPress: () => onDefine(kind) },
-            { text: 'Supprimer', style: 'destructive', onPress: () => removeFavorite(fav.id) },
-            { text: 'Annuler', style: 'cancel' },
-          ])
+          choose({
+            title: fav.name,
+            message: fav.place.title,
+            options: [
+              { label: 'Modifier l’adresse', onPress: () => onDefine(kind) },
+              { label: 'Supprimer', style: 'destructive', onPress: () => removeFavorite(fav.id) },
+              { label: 'Annuler', style: 'cancel' },
+            ],
+          })
         }
         style={({ pressed }) => [styles.chip, { backgroundColor: pressed ? p.border : p.surfaceAlt }]}
         accessibilityLabel={fav ? `${label}${eta ? `, ${eta}` : ''}` : `Définir ${label}`}
@@ -71,10 +77,14 @@ export function HomePanel({ onGo, onDefine }: Props) {
               subtitle={f.place.title}
               onPress={() => onGo(f.place)}
               onLongPress={() =>
-                Alert.alert(f.name, 'Supprimer ce favori ?', [
-                  { text: 'Annuler', style: 'cancel' },
-                  { text: 'Supprimer', style: 'destructive', onPress: () => removeFavorite(f.id) },
-                ])
+                choose({
+                  title: f.name,
+                  message: 'Supprimer ce favori ?',
+                  options: [
+                    { label: 'Supprimer', style: 'destructive', onPress: () => removeFavorite(f.id) },
+                    { label: 'Annuler', style: 'cancel' },
+                  ],
+                })
               }
             />
           ))}
@@ -95,10 +105,14 @@ export function HomePanel({ onGo, onDefine }: Props) {
             subtitle={h.place.subtitle}
             onPress={() => onGo(h.place)}
             onLongPress={() =>
-              Alert.alert(h.place.title, 'Retirer de l’historique ?', [
-                { text: 'Annuler', style: 'cancel' },
-                { text: 'Retirer', style: 'destructive', onPress: () => removeFromHistory(h.place.id) },
-              ])
+              choose({
+                title: h.place.title,
+                message: 'Retirer de l’historique ?',
+                options: [
+                  { label: 'Retirer', style: 'destructive', onPress: () => removeFromHistory(h.place.id) },
+                  { label: 'Annuler', style: 'cancel' },
+                ],
+              })
             }
           />
         ))

@@ -18,10 +18,3 @@ export const ENV = {
   monthlyQuota: Number.isFinite(quota) && quota > 0 ? quota : 250_000,
   defaultCenter: parseCenter(process.env.EXPO_PUBLIC_DEFAULT_CENTER),
 };
-
-/** Affiche la clé de façon masquée (ex. « abcd…wxyz »). */
-export function maskedKey(key = ENV.hereApiKey): string {
-  if (!key) return '(aucune)';
-  if (key.length <= 8) return '••••';
-  return `${key.slice(0, 4)}…${key.slice(-4)}`;
-}

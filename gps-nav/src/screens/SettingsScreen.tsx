@@ -1,10 +1,12 @@
 /** Réglages : clé, thème, voix, trafic, estimation du quota HERE, favoris, historique. */
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useState, type ReactNode } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { DataSection } from '../components/DataSection';
+import { useDialog } from '../providers/DialogProvider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FavoriteNameModal } from '../components/FavoriteNameModal';
-import { maskedKey } from '../config/env';
+import { maskedKey } from '../config/apiKey';
 import type { ThemeMode } from '../config/theme';
 import { useQuota } from '../hooks/useQuota';
 import { useFavorites, type Favorite } from '../providers/FavoritesProvider';
@@ -20,7 +22,10 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const { settings, update } = useSettings();
-  const { status, recheck } = useKeyStatus();
+  const { status, recheck, source, saveKey, forgetKey } = useKeyStatus();
+  const { confirm } = useDialog();
+  const [newKey, setNewKey] = useState('');
+  const [keyBusy, setKeyBusy] = useState(false);
   const { favorites, removeFavorite, renameFavorite, clearHistory, history } = useFavorites();
   const q = useQuota();
   const [renaming, setRenaming] = useState<Favorite | null>(null);
@@ -60,6 +65,50 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
                 <Text style={{ color: p.primary, fontWeight: '700' }}>Vérifier</Text>
               </Pressable>
             </View>
+            <Text style={[styles.hint, { color: p.textMuted }]}>
+              {source === 'device' ? 'Clé enregistrée sur cet appareil.' : source === 'env' ? 'Clé lue dans le fichier .env.' : ''}
+            </Text>
+            <View style={styles.row}>
+              <TextInput
+                value={newKey}
+                onChangeText={setNewKey}
+                placeholder="Remplacer par une autre clé"
+                placeholderTextColor={p.textMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                secureTextEntry
+                style={[styles.input, { color: p.text, borderColor: p.border, backgroundColor: p.surfaceAlt }]}
+              />
+              <Pressable
+                disabled={!newKey.trim() || keyBusy}
+                onPress={async () => {
+                  setKeyBusy(true);
+                  const err = await saveKey(newKey);
+                  setKeyBusy(false);
+                  if (err) toast(err, 'error');
+                  else {
+                    setNewKey('');
+                    toast('Clé enregistrée', 'success');
+                  }
+                }}
+                style={[styles.smallBtn, { backgroundColor: p.primary, opacity: newKey.trim() ? 1 : 0.5 }]}
+              >
+                <Text style={{ color: p.primaryText, fontWeight: '700' }}>{keyBusy ? '…' : 'OK'}</Text>
+              </Pressable>
+            </View>
+            {source === 'device' && (
+              <Pressable
+                onPress={async () => {
+                  if (await confirm('Oublier la clé ?', 'Il faudra la saisir à nouveau pour utiliser l’app.', 'Oublier', true)) await forgetKey();
+                }}
+              >
+                <Text style={{ color: p.danger, fontWeight: '700' }}>Oublier la clé de cet appareil</Text>
+              </Pressable>
+            )}
+          </Section>
+
+          <Section title="Mes données">
+            <DataSection />
           </Section>
 
           <Section title="Affichage">
@@ -126,12 +175,9 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
                 <Text style={{ color: p.primary, fontWeight: '700' }}>Vider le cache</Text>
               </Pressable>
               <Pressable
-                onPress={() =>
-                  Alert.alert('Remettre le compteur à zéro ?', undefined, [
-                    { text: 'Annuler', style: 'cancel' },
-                    { text: 'Remettre à zéro', style: 'destructive', onPress: () => void quota.reset() },
-                  ])
-                }
+                onPress={async () => {
+                  if (await confirm('Remettre le compteur à zéro ?', undefined, 'Remettre à zéro', true)) await quota.reset();
+                }}
                 style={[styles.smallBtn, { backgroundColor: p.surfaceAlt, flex: 1 }]}
               >
                 <Text style={{ color: p.danger, fontWeight: '700' }}>Réinitialiser</Text>
@@ -163,7 +209,11 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
           <Section title="Historique">
             <View style={styles.row}>
               <Text style={[styles.label, { color: p.text, flex: 1 }]}>{history.length} destination(s) récente(s)</Text>
-              <Pressable onPress={clearHistory} style={[styles.smallBtn, { backgroundColor: p.surfaceAlt }]}>
+              <Pressable
+                onPress={async () => {
+                  if (await confirm('Effacer l’historique ?', undefined, 'Effacer', true)) clearHistory();
+                }}
+                style={[styles.smallBtn, { backgroundColor: p.surfaceAlt }]}>
                 <Text style={{ color: p.danger, fontWeight: '700' }}>Effacer</Text>
               </Pressable>
             </View>
@@ -225,4 +275,5 @@ const styles = StyleSheet.create({
   big: { fontSize: 26, fontWeight: '800' },
   bar: { height: 12, borderRadius: 6, overflow: 'hidden' },
   qRow: { flexDirection: 'row', paddingVertical: 4 },
+  input: { flex: 1, borderWidth: 1, borderRadius: 12, height: 46, paddingHorizontal: 12, fontSize: 15 },
 });

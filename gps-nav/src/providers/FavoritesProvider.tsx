@@ -26,6 +26,8 @@ interface Ctx {
   addToHistory: (place: Place) => void;
   removeFromHistory: (placeId: string) => void;
   clearHistory: () => void;
+  /** Fusionne des données importées (sans rien supprimer). Renvoie le nombre d'éléments ajoutés. */
+  importData: (favorites: Favorite[], history: HistoryEntry[]) => { favorites: number; history: number };
 }
 const FavoritesContext = createContext<Ctx | null>(null);
 const MAX_HISTORY = 15;
@@ -71,6 +73,15 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
         ),
       removeFromHistory: (placeId) => setHistory((prev) => persistHist(prev.filter((h) => h.place.id !== placeId))),
       clearHistory: () => setHistory(persistHist([])),
+      importData: (favs, hist) => {
+        const newFavs = favs.filter(
+          (f) => !favorites.some((o) => o.id === f.id || (o.kind === f.kind && f.kind !== 'other') || (o.name === f.name && samePlace(o.place, f.place))),
+        );
+        const newHist = hist.filter((h) => !history.some((o) => samePlace(o.place, h.place)));
+        setFavorites(persistFav([...favorites, ...newFavs]));
+        setHistory(persistHist([...history, ...newHist].sort((a, b) => b.at - a.at).slice(0, MAX_HISTORY)));
+        return { favorites: newFavs.length, history: newHist.length };
+      },
     };
   }, [favorites, history]);
 

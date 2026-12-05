@@ -1,11 +1,11 @@
 /**
  * Client HTTP commun à toutes les API HERE :
- * - ajoute la clé (lue depuis .env, jamais en dur) ;
+ * - ajoute la clé (saisie dans l'app ou lue depuis .env, jamais en dur) ;
  * - délai maximal, annulation ;
  * - traduit les erreurs en messages clairs en français ;
  * - compte les transactions pour l'estimation du quota.
  */
-import { ENV } from '../../config/env';
+import { getApiKey } from '../../config/apiKey';
 import { quota, type HereService } from '../storage/quotaService';
 
 export type HereErrorKind =
@@ -19,7 +19,7 @@ export type HereErrorKind =
   | 'aborted';
 
 const MESSAGES: Record<HereErrorKind, string> = {
-  missing_key: 'Clé API HERE absente. Ajoute EXPO_PUBLIC_HERE_API_KEY dans le fichier .env.',
+  missing_key: 'Clé API HERE absente. Saisis-la dans l’écran de configuration.',
   invalid_key: 'Clé API HERE refusée (invalide, révoquée ou service non activé).',
   quota: 'Quota HERE dépassé ou trop de requêtes. Réessaie plus tard.',
   unavailable: 'Le service HERE est momentanément indisponible.',
@@ -74,7 +74,7 @@ export async function hereGet<T>(
   service: HereService,
   baseUrl: string,
   params: Params,
-  { timeoutMs = 12_000, signal, apiKey = ENV.hereApiKey }: HereFetchOptions = {},
+  { timeoutMs = 12_000, signal, apiKey = getApiKey() }: HereFetchOptions = {},
 ): Promise<T> {
   if (!apiKey) throw new HereError('missing_key');
   if (signal?.aborted) throw new HereError('aborted');

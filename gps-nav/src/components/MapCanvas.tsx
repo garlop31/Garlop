@@ -2,7 +2,7 @@
  * Carte plein écran : fond HERE (raster), trafic coloré, incidents cliquables,
  * itinéraires (principal + alternatives), destination et position GPS.
  */
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {
   Camera,
   GeoJSONSource,

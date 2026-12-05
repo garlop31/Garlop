@@ -22,10 +22,12 @@ import { useLocation } from '../providers/LocationProvider';
 import { usePalette, useSettings } from '../providers/SettingsProvider';
 import { useToast } from '../providers/ToastProvider';
 import { useTraffic } from '../providers/TrafficProvider';
+import { canOpenSettings } from '../services/geolocation/locationService';
 import { errorMessage } from '../services/http/hereClient';
 import { estimateTilesForViewChange } from '../services/here/mapTiles';
 import { fetchRouteOptions } from '../services/here/routingService';
 import { lookup, pointPlace, reverseGeocode } from '../services/here/searchService';
+import { speech } from '../services/speech/speechService';
 import type { Place, Route, Suggestion, TrafficIncident } from '../services/here/types';
 import { boundsOf, type LngLat } from '../utils/geo';
 import { formatDistance } from '../utils/format';
@@ -44,7 +46,7 @@ export function MapScreen({ onStartNavigation, onOpenSettings, initialDestinatio
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const { settings, update } = useSettings();
-  const { position, permission, request, openSettings } = useLocation();
+  const { position, permission, request, openSettings, noSignal } = useLocation();
   const traffic = useTraffic();
   const { favorites, addToHistory, saveFavorite } = useFavorites();
 
@@ -206,11 +208,30 @@ export function MapScreen({ onStartNavigation, onOpenSettings, initialDestinatio
     permission === 'denied' || permission === 'blocked' ? (
       <Banner
         icon="crosshairs-off"
-        text="Localisation refusée : la carte fonctionne, mais sans itinéraire depuis ta position."
-        action={permission === 'blocked' ? { label: 'Réglages', onPress: openSettings } : { label: 'Autoriser', onPress: request }}
+        text={
+          canOpenSettings
+            ? 'Localisation refusée : la carte fonctionne, mais sans itinéraire depuis ta position.'
+            : 'Localisation bloquée : autorise-la pour ce site (iPhone : Réglages › Safari ou DuckDuckGo › Position), puis réessaie.'
+        }
+        action={
+          permission === 'blocked' && canOpenSettings ? { label: 'Réglages', onPress: openSettings } : { label: 'Réessayer', onPress: request }
+        }
       />
     ) : permission === 'services_off' ? (
-      <Banner icon="crosshairs-off" text="Le GPS du téléphone est désactivé." action={{ label: 'Réglages', onPress: openSettings }} />
+      <Banner
+        icon="crosshairs-off"
+        text="Le GPS du téléphone est désactivé."
+        action={canOpenSettings ? { label: 'Réglages', onPress: openSettings } : { label: 'Réessayer', onPress: request }}
+      />
+    ) : noSignal ? (
+      <Banner
+        icon="crosshairs-question"
+        text={
+          canOpenSettings
+            ? 'Aucun signal GPS pour le moment.'
+            : 'Aucune position reçue. Sur iPhone, vérifie Réglages › Confidentialité › Service de localisation › ton navigateur.'
+        }
+      />
     ) : null;
 
   return (
@@ -310,7 +331,10 @@ export function MapScreen({ onStartNavigation, onOpenSettings, initialDestinatio
               error={routesError}
               isFavorite={isFavorite}
               onSelect={setSelectedId}
-              onStart={() => selected && onStartNavigation(selected)}
+              onStart={() => {
+                speech.unlock();
+                if (selected) onStartNavigation(selected);
+              }}
               onClose={closeRoute}
               onRetry={() => void loadRoutes(destination)}
               onFavorite={() => !isFavorite && setFavModal(true)}

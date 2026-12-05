@@ -2,11 +2,12 @@
  * Écran de conduite plein écran : consigne (flèche, distance, rue), ETA,
  * temps et distance restants, retard trafic, alertes incidents, recalculs.
  */
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type { CameraRef, ViewStateChangeEvent } from '@maplibre/maplibre-react-native';
-import { useKeepAwake } from 'expo-keep-awake';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useDialog } from '../providers/DialogProvider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Banner } from '../components/Banner';
 import { IncidentCard } from '../components/IncidentCard';
@@ -31,7 +32,15 @@ interface Props {
 }
 
 export function NavigationScreen({ route: initialRoute, onExit }: Props) {
-  useKeepAwake(); // l'écran reste allumé pendant la conduite
+  // L'écran reste allumé pendant la conduite (sur le web : si le navigateur le permet)
+  useEffect(() => {
+    activateKeepAwakeAsync('nav').catch(() => {});
+    return () => {
+      void Promise.resolve()
+        .then(() => deactivateKeepAwake('nav'))
+        .catch(() => {});
+    };
+  }, []);
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -39,6 +48,7 @@ export function NavigationScreen({ route: initialRoute, onExit }: Props) {
   const { position, permission } = useLocation();
   const traffic = useTraffic();
   const nav = useNavigation(initialRoute);
+  const { confirm } = useDialog();
   const { route, progress } = nav;
 
   const cameraRef = useRef<CameraRef>(null);
@@ -82,11 +92,9 @@ export function NavigationScreen({ route: initialRoute, onExit }: Props) {
     [traffic.onViewportChange],
   );
 
-  const stop = () =>
-    Alert.alert('Arrêter la navigation ?', undefined, [
-      { text: 'Continuer', style: 'cancel' },
-      { text: 'Arrêter', style: 'destructive', onPress: () => onExit(false) },
-    ]);
+  const stop = async () => {
+    if (await confirm('Arrêter la navigation ?', undefined, 'Arrêter', true)) onExit(false);
+  };
 
   const m = progress ? route.maneuvers[progress.maneuverIndex] : route.maneuvers[1] ?? route.maneuvers[0];
   const next = progress ? route.maneuvers[progress.maneuverIndex + 1] : undefined;

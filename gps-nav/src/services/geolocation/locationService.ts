@@ -2,7 +2,10 @@
  * Service de géolocalisation (expo-location) : permissions + suivi de position.
  */
 import * as Location from 'expo-location';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
+
+/** Dans un navigateur, impossible d'ouvrir les réglages de localisation par programme. */
+export const canOpenSettings = Platform.OS !== 'web';
 
 export type PermissionState = 'unknown' | 'granted' | 'denied' | 'blocked' | 'services_off';
 
@@ -30,16 +33,23 @@ function toPosition(l: Location.LocationObject): Position {
 }
 
 export async function getPermissionState(): Promise<PermissionState> {
-  const p = await Location.getForegroundPermissionsAsync();
-  if (p.granted) return (await Location.hasServicesEnabledAsync()) ? 'granted' : 'services_off';
-  if (p.status === 'undetermined') return 'unknown';
-  return p.canAskAgain ? 'denied' : 'blocked';
+  try {
+    const p = await Location.getForegroundPermissionsAsync();
+    if (p.granted) return (await Location.hasServicesEnabledAsync()) ? 'granted' : 'services_off';
+    if (p.status === 'undetermined') return 'unknown';
+    // Sur le web, un refus ne se lève que dans les réglages du navigateur
+    if (Platform.OS === 'web') return 'blocked';
+    return p.canAskAgain ? 'denied' : 'blocked';
+  } catch {
+    // Certains navigateurs n'exposent pas l'API de permissions : on demandera directement
+    return 'unknown';
+  }
 }
 
 export async function requestPermission(): Promise<PermissionState> {
   try {
     const p = await Location.requestForegroundPermissionsAsync();
-    if (!p.granted) return p.canAskAgain ? 'denied' : 'blocked';
+    if (!p.granted) return p.canAskAgain && Platform.OS !== 'web' ? 'denied' : 'blocked';
     return (await Location.hasServicesEnabledAsync()) ? 'granted' : 'services_off';
   } catch {
     return 'denied';

@@ -1,13 +1,14 @@
 /**
- * Vérification de la clé HERE au démarrage (résultat mémorisé 24 h pour
- * ne pas consommer de quota à chaque ouverture).
+ * Clé HERE : chargement (appareil ou .env), vérification au démarrage
+ * (résultat mémorisé 24 h pour ne pas consommer de quota à chaque ouverture),
+ * saisie et suppression depuis l'app.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { getApiKey, keySource, setDeviceKey } from '../config/apiKey';
 import { CACHE_TTL } from '../config/constants';
-import { ENV } from '../config/env';
 import { HereError } from '../services/http/hereClient';
 import { verifyApiKey } from '../services/here/searchService';
-import { readJSON, writeJSON } from '../services/storage/storage';
+import { readJSON, removeKey, writeJSON } from '../services/storage/storage';
 
 export type KeyState =
   | { state: 'checking' }
@@ -19,22 +20,28 @@ export type KeyState =
 
 interface Ctx {
   status: KeyState;
+  source: 'device' | 'env' | 'none';
   recheck: () => Promise<void>;
+  /** Vérifie puis enregistre une clé saisie. Renvoie un message d'erreur ou null. */
+  saveKey: (key: string) => Promise<string | null>;
+  forgetKey: () => Promise<void>;
   /** L'utilisateur choisit de continuer malgré une vérification impossible. */
   proceed: () => void;
   proceeded: boolean;
 }
 const KeyContext = createContext<Ctx | null>(null);
 
-// Empreinte non réversible de la clé : la clé elle-même n'est jamais stockée
+// Empreinte courte de la clé (pour savoir si la vérification mémorisée la concerne)
 const fingerprint = (k: string) => `${k.length}:${k.slice(0, 2)}${k.slice(-3)}`;
 
 export function KeyStatusProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<KeyState>({ state: 'checking' });
+  const [source, setSource] = useState(keySource());
   const [proceeded, setProceeded] = useState(false);
 
   const check = useCallback(async (force: boolean) => {
-    const key = ENV.hereApiKey;
+    const key = getApiKey();
+    setSource(keySource());
     if (!key) {
       setStatus({ state: 'missing' });
       return;
@@ -62,12 +69,42 @@ export function KeyStatusProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void check(false);
+    (async () => {
+      const stored = await readJSON<string>('apikey', '');
+      if (stored) setDeviceKey(stored);
+      await check(false);
+    })();
+  }, [check]);
+
+  const saveKey = useCallback(
+    async (raw: string) => {
+      const key = raw.trim();
+      if (!/^[\w-]{20,}$/.test(key)) return 'Format inattendu : une clé HERE contient au moins 20 lettres, chiffres, - ou _.';
+      try {
+        await verifyApiKey(key);
+      } catch (e) {
+        if (e instanceof HereError && e.kind === 'invalid_key') return e.message;
+        if (!(e instanceof HereError)) return String(e);
+        // Réseau ou quota : on enregistre quand même, la vérification sera refaite
+      }
+      setDeviceKey(key);
+      await writeJSON('apikey', key);
+      await check(true);
+      return null;
+    },
+    [check],
+  );
+
+  const forgetKey = useCallback(async () => {
+    setDeviceKey('');
+    await removeKey('apikey');
+    await removeKey('keycheck');
+    await check(true);
   }, [check]);
 
   const value = useMemo<Ctx>(
-    () => ({ status, recheck: () => check(true), proceed: () => setProceeded(true), proceeded }),
-    [status, check, proceeded],
+    () => ({ status, source, recheck: () => check(true), saveKey, forgetKey, proceed: () => setProceeded(true), proceeded }),
+    [status, source, check, saveKey, forgetKey, proceeded],
   );
   return <KeyContext.Provider value={value}>{children}</KeyContext.Provider>;
 }
