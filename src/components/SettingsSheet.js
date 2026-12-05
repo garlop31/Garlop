@@ -1,0 +1,92 @@
+import { useState } from 'react';
+import { html } from '../lib/html.js';
+import { useSettings } from '../context/SettingsContext.js';
+import { useUI } from '../context/UIContext.js';
+import { Sheet } from './Sheet.js';
+
+function Switch({ label, hint, checked, onChange }) {
+  return html`
+    <label class="switch-row">
+      <span>
+        ${label}
+        ${hint ? html`<small class="hint">${hint}</small>` : null}
+      </span>
+      <input type="checkbox" checked=${checked} onChange=${(e) => onChange(e.target.checked)} />
+    </label>
+  `;
+}
+
+/** Réglages : clé API YouTube, options de lecture, installation de l'app. */
+export function SettingsSheet({ onClose }) {
+  const { settings, set } = useSettings();
+  const { canInstall, install } = useUI();
+  const [showKey, setShowKey] = useState(false);
+
+  return html`
+    <${Sheet} title="Réglages" onClose=${onClose}>
+      <section class="settings-group">
+        <h3>Recherche</h3>
+        <label class="field-label" for="api-key">Clé API YouTube Data v3 (facultative)</label>
+        <div class="inline-form">
+          <input
+            id="api-key"
+            class="field"
+            type=${showKey ? 'text' : 'password'}
+            autoComplete="off"
+            spellCheck="false"
+            placeholder="AIza…"
+            value=${settings.apiKey}
+            onChange=${(e) => set({ apiKey: e.target.value.trim() })}
+          />
+          <button class="btn btn--ghost" type="button" onClick=${() => setShowKey((s) => !s)}>
+            ${showKey ? 'Masquer' : 'Afficher'}
+          </button>
+        </div>
+        <p class="hint">
+          Sans clé, la recherche passe par des services publics gratuits (Piped, Invidious, DuckDuckGo) qui
+          peuvent être lents ou indisponibles. Avec une clé, chaque recherche coûte 100 unités sur un quota
+          de 10 000 par jour. La clé reste dans ce navigateur ; restreins-la à l’adresse de ton site dans la
+          console Google Cloud.
+        </p>
+        <${Switch}
+          label="Recherche pendant la frappe"
+          hint="Désactive-la pour économiser le quota : seule la touche Entrée lancera la recherche."
+          checked=${settings.liveSearch}
+          onChange=${(v) => set({ liveSearch: v })}
+        />
+      </section>
+
+      <section class="settings-group">
+        <h3>Lecture en arrière-plan</h3>
+        <${Switch}
+          label="Audio de maintien"
+          hint="Joue un son silencieux en boucle pour que le navigateur garde la lecture et les contrôles de l’écran de verrouillage."
+          checked=${settings.keepAlive}
+          onChange=${(v) => set({ keepAlive: v })}
+        />
+        <${Switch}
+          label="Reprise automatique"
+          hint="Si le système coupe la lecture, elle repart à la bonne position au retour dans l’app."
+          checked=${settings.autoResume}
+          onChange=${(v) => set({ autoResume: v })}
+        />
+        <${Switch}
+          label="Garder l’écran allumé"
+          hint="Seulement quand le lecteur plein écran (vidéo) est affiché."
+          checked=${settings.keepScreenOn}
+          onChange=${(v) => set({ keepScreenOn: v })}
+        />
+      </section>
+
+      <section class="settings-group">
+        <h3>Application</h3>
+        ${canInstall
+          ? html`<button class="btn" onClick=${install}>Installer Onde</button>`
+          : html`<p class="hint">
+              Pour l’installer : Chrome / Edge → menu « Installer l’application » ; Safari (iPhone) → Partager →
+              « Sur l’écran d’accueil ». L’installation améliore nettement la lecture en arrière-plan.
+            </p>`}
+      </section>
+    <//>
+  `;
+}

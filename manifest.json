@@ -1,0 +1,24 @@
+{
+  "name": "Onde — recherche et écoute musicale",
+  "short_name": "Onde",
+  "description": "Cherche et écoute de la musique depuis YouTube, avec des playlists locales.",
+  "lang": "fr",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "id": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d0e11",
+  "theme_color": "#0d0e11",
+  "categories": ["music", "entertainment"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Rechercher", "url": "./?tab=search", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Mes playlists", "url": "./?tab=playlists", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

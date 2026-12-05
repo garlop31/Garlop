@@ -1,0 +1,464 @@
+import {
+  createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState,
+} from 'react';
+import { html } from '../lib/html.js';
+import { CONFIG } from '../config.js';
+import { KEYS, loadJSON, saveJSON } from '../lib/storage.js';
+import { clamp, shuffleArray } from '../lib/utils.js';
+import { loadYouTubeAPI } from '../lib/youtubeApi.js';
+import {
+  registerMediaHandlers, setMediaMetadata, setMediaPlaybackState, setMediaPosition,
+} from '../lib/mediaSession.js';
+import { createSilentAudio } from '../lib/silence.js';
+import { useSettings } from './SettingsContext.js';
+import { useToast } from './ToastContext.js';
+
+/**
+ * ╔══════════════════════════════════════════════════════════════════════════╗
+ * ║ Moteur de lecture                                                        ║
+ * ║  - file d'attente (queue) + ordre de lecture (order) + position (pos)    ║
+ * ║  - un SEUL lecteur YouTube IFrame, jamais recréé : l'élément hôte est    ║
+ * ║    fourni par le composant Dock (hostRef), React n'y touche pas.         ║
+ * ║  - Media Session, reprise après interruption, audio silencieux.          ║
+ * ║ Deux contextes : l'état « lent » (titre, lecture…) et le temps (500 ms), ║
+ * ║ pour ne pas re-rendre toute l'app deux fois par seconde.                 ║
+ * ╚══════════════════════════════════════════════════════════════════════════╝
+ */
+
+const StateCtx = createContext(null);
+const TimeCtx = createContext({ current: 0, duration: 0 });
+
+/* ----------------------------------------------------------- File d'attente (pur) */
+
+const EMPTY = {
+  queue: [], order: [], pos: -1, shuffle: false, repeat: 'off', // 'off' | 'all' | 'one'
+  nonce: 0,      // incrémenté à chaque « charge ce titre » (même titre rejoué = nouvelle valeur)
+  startAt: 0,    // seconde de départ
+  autoplay: true,
+};
+
+/** Ordre de lecture : naturel, ou aléatoire avec `first` en tête. */
+function buildOrder(n, shuffle, first) {
+  const idx = Array.from({ length: n }, (_, i) => i);
+  if (!shuffle) return idx;
+  const rest = shuffleArray(idx.filter((i) => i !== first));
+  return first >= 0 && first < n ? [first, ...rest] : rest;
+}
+
+/** Position suivante dans `order`, ou null si la file est terminée. */
+export function nextPos(s, auto) {
+  if (s.pos < 0) return null;
+  if (auto && s.repeat === 'one') return s.pos;
+  if (s.pos + 1 < s.order.length) return s.pos + 1;
+  if (s.repeat === 'all') return 0;
+  return null;
+}
+
+function prevPos(s) {
+  if (s.pos > 0) return s.pos - 1;
+  return s.repeat === 'all' && s.order.length ? s.order.length - 1 : 0;
+}
+
+function reducer(s, a) {
+  switch (a.type) {
+    case 'PLAY_QUEUE': {
+      const shuffle = a.shuffle ?? s.shuffle;
+      const n = a.tracks.length;
+      const start = clamp(a.start || 0, 0, n - 1);
+      const order = buildOrder(n, shuffle, start);
+      return {
+        ...s, queue: a.tracks, order, pos: shuffle ? 0 : start, shuffle,
+        nonce: s.nonce + 1, startAt: 0, autoplay: true,
+      };
+    }
+    case 'NEXT': {
+      const p = nextPos(s, a.auto);
+      return p == null ? s : { ...s, pos: p, nonce: s.nonce + 1, startAt: 0, autoplay: true };
+    }
+    case 'PREV':
+      return { ...s, pos: prevPos(s), nonce: s.nonce + 1, startAt: 0, autoplay: true };
+    case 'GO':
+      return { ...s, pos: a.pos, nonce: s.nonce + 1, startAt: 0, autoplay: true };
+    case 'TOGGLE_SHUFFLE': {
+      const shuffle = !s.shuffle;
+      if (!s.queue.length) return { ...s, shuffle };
+      const cur = s.order[s.pos];
+      return { ...s, shuffle, order: buildOrder(s.queue.length, shuffle, cur), pos: shuffle ? 0 : cur };
+    }
+    case 'CYCLE_REPEAT':
+      return { ...s, repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off' };
+    default:
+      return s;
+  }
+}
+
+/** Exposé pour les tests unitaires. */
+export const __test = { reducer, EMPTY, buildOrder };
+
+/** Restaure la dernière session (file + position), SANS lancer la lecture. */
+function init() {
+  const sess = loadJSON(KEYS.session, null);
+  if (sess && Array.isArray(sess.queue) && sess.queue.length && Array.isArray(sess.order)
+      && sess.order.length === sess.queue.length && sess.pos >= 0 && sess.pos < sess.order.length) {
+    return {
+      ...EMPTY,
+      queue: sess.queue, order: sess.order, pos: sess.pos,
+      shuffle: !!sess.shuffle, repeat: sess.repeat || 'off',
+      nonce: 1, autoplay: false, startAt: Number(loadJSON(KEYS.position, 0)) || 0,
+    };
+  }
+  return EMPTY;
+}
+
+const ERROR_MESSAGES = {
+  2: 'Identifiant de vidéo invalide',
+  5: 'Erreur du lecteur HTML5',
+  100: 'Vidéo introuvable ou privée',
+  101: 'Lecture intégrée interdite pour cette vidéo',
+  150: 'Lecture intégrée interdite pour cette vidéo',
+  153: 'Le lecteur exige une page servie en http(s), pas en file://',
+};
+
+/* ------------------------------------------------------------------- Provider */
+
+export function PlayerProvider({ children }) {
+  const { settings } = useSettings();
+  const toast = useToast();
+  const [state, dispatch] = useReducer(reducer, undefined, init);
+
+  const [ready, setReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [apiError, setApiError] = useState(null);
+  const [playing, setPlaying] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [time, setTime] = useState({ current: state.startAt || 0, duration: 0 });
+  const [volume, setVolumeState] = useState(() => clamp(Number(loadJSON(KEYS.volume, 80)), 0, 100));
+  const [interrupted, setInterrupted] = useState(null); // { at } : lecture coupée sans action de l'utilisateur
+
+  const hostRef = useRef(null);          // <div> fourni par le Dock
+  const ytRef = useRef(null);            // instance YT.Player
+  const userPausedRef = useRef(true);    // true = l'arrêt vient de l'utilisateur
+  const lastPosRef = useRef(state.startAt || 0);
+  const ignorePauseUntil = useRef(0);    // ignore les « pause » provoquées par nos propres chargements/seek
+  const errorStreak = useRef(0);
+  const watchdog = useRef(0);
+  const silentRef = useRef(null);
+  const actionsRef = useRef({});
+
+  const track = state.pos >= 0 ? state.queue[state.order[state.pos]] || null : null;
+
+  // Dernières valeurs, lisibles depuis les callbacks du lecteur sans les recréer.
+  const live = useRef({});
+  live.current = { state, track, settings, playing, interrupted, toast, volume };
+
+  /* ---- 1. Création du lecteur YouTube (une seule fois) ---- */
+  useEffect(() => {
+    let cancelled = false;
+    loadYouTubeAPI()
+      .then((YT) => {
+        if (cancelled || !hostRef.current || ytRef.current) return;
+        const mount = document.createElement('div'); // YouTube remplace ce nœud par l'iframe
+        hostRef.current.appendChild(mount);
+        const playerVars = {
+          playsinline: 1, controls: 0, rel: 0, modestbranding: 1,
+          iv_load_policy: 3, disablekb: 1, fs: 0,
+        };
+        if (location.protocol.startsWith('http')) playerVars.origin = location.origin;
+
+        ytRef.current = new YT.Player(mount, {
+          width: '100%',
+          height: '100%',
+          playerVars,
+          events: {
+            onReady: (e) => {
+              e.target.setVolume(live.current.volume);
+              setReady(true);
+            },
+            onStateChange: (e) => onYTState(e.data),
+            onError: (e) => onYTError(e.data),
+          },
+        });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setApiError(err.message);
+        live.current.toast(err.message);
+      });
+    return () => { cancelled = true; };
+  }, [attempt]);
+
+  function onYTState(code) {
+    // 0 terminé · 1 lecture · 2 pause · 3 mise en mémoire tampon · 5 prêt (cued)
+    if (code === 1) {
+      setPlaying(true);
+      setBuffering(false);
+      userPausedRef.current = false;
+      errorStreak.current = 0;
+      clearTimeout(watchdog.current);
+      setInterrupted(null);
+    } else if (code === 3) {
+      setBuffering(true);
+    } else if (code === 2) {
+      setPlaying(false);
+      setBuffering(false);
+      // Pause que l'utilisateur n'a pas demandée (écran verrouillé, appli passée en fond,
+      // iframe suspendue…) : on mémorise la position pour proposer la reprise.
+      if (!userPausedRef.current && Date.now() > ignorePauseUntil.current) {
+        const at = ytRef.current?.getCurrentTime?.() || lastPosRef.current;
+        setInterrupted({ at: Math.max(at, lastPosRef.current) });
+      }
+    } else if (code === 0) {
+      setPlaying(false);
+      setBuffering(false);
+      if (nextPos(live.current.state, true) != null) dispatch({ type: 'NEXT', auto: true });
+    } else if (code === 5) {
+      setPlaying(false);
+      setBuffering(false);
+    }
+  }
+
+  function onYTError(code) {
+    const st = live.current.state;
+    const msg = ERROR_MESSAGES[code] || `Erreur de lecture (${code})`;
+    errorStreak.current += 1;
+    setPlaying(false);
+    // On saute au titre suivant, sauf si toute la file a déjà échoué ou s'il n'y en a plus.
+    const canSkip = errorStreak.current < st.queue.length && nextPos(st, false) != null
+      && !(st.repeat === 'off' && st.pos === st.order.length - 1);
+    live.current.toast(canSkip ? `${msg} — titre suivant` : msg);
+    if (canSkip) setTimeout(() => dispatch({ type: 'NEXT' }), 700);
+  }
+
+  /* ---- 2. Chargement du titre courant à chaque nouvelle demande de lecture ---- */
+  useEffect(() => {
+    const yt = ytRef.current;
+    if (!ready || !yt || !track) return;
+    const startAt = state.startAt || 0;
+    const autoplay = state.autoplay;
+
+    ignorePauseUntil.current = Date.now() + 1500;
+    userPausedRef.current = !autoplay;
+    lastPosRef.current = startAt;
+    saveJSON(KEYS.position, startAt);
+    setTime({ current: startAt, duration: track.duration || 0 });
+    setInterrupted(null);
+
+    try {
+      const opts = { videoId: track.id, startSeconds: startAt };
+      if (autoplay) yt.loadVideoById(opts);
+      else yt.cueVideoById(opts);
+    } catch { /* lecteur pas prêt : l'effet repartira à ready */ }
+
+    // Garde-fou : si la lecture n'a pas démarré après 5 s (autoplay bloqué en arrière-plan…),
+    // on propose la reprise plutôt que de rester silencieux.
+    clearTimeout(watchdog.current);
+    if (autoplay) {
+      watchdog.current = setTimeout(() => {
+        try {
+          const s = yt.getPlayerState();
+          if (s !== 1 && s !== 3 && !userPausedRef.current) setInterrupted({ at: startAt });
+        } catch { /* ignore */ }
+      }, 5000);
+    }
+    // eslint-disable-next-line
+  }, [ready, state.nonce]);
+
+  /* ---- 3. Horloge : position / durée (500 ms) + persistance de la position ---- */
+  useEffect(() => {
+    if (!ready) return undefined;
+    let n = 0;
+    const id = setInterval(() => {
+      const yt = ytRef.current;
+      if (!yt || typeof yt.getCurrentTime !== 'function') return;
+      const cur = yt.getCurrentTime() || 0;
+      const dur = yt.getDuration() || 0;
+      setTime((t) => (Math.abs(t.current - cur) < 0.25 && t.duration === dur ? t : { current: cur, duration: dur }));
+      if (live.current.playing) {
+        lastPosRef.current = cur;
+        n += 1;
+        if (n % 6 === 0) saveJSON(KEYS.position, Math.floor(cur));
+        if (n % 2 === 0) setMediaPosition(cur, dur);
+      }
+    }, 500);
+    return () => clearInterval(id);
+  }, [ready]);
+
+  /* ---- 4. Persistance de la file d'attente ---- */
+  useEffect(() => {
+    if (!state.queue.length) return;
+    saveJSON(KEYS.session, {
+      queue: state.queue, order: state.order, pos: state.pos, shuffle: state.shuffle, repeat: state.repeat,
+    });
+  }, [state.queue, state.order, state.pos, state.shuffle, state.repeat]);
+
+  /* ---- 5. Media Session ---- */
+  useEffect(() => { setMediaMetadata(track); }, [track?.id]);
+  useEffect(() => { setMediaPlaybackState(playing); }, [playing]);
+  useEffect(() => {
+    registerMediaHandlers({
+      play: () => actionsRef.current.play(),
+      pause: () => actionsRef.current.pause(),
+      next: () => actionsRef.current.next(),
+      prev: () => actionsRef.current.prev(),
+      seek: (t) => actionsRef.current.seek(t),
+      seekBy: (d) => actionsRef.current.seekBy(d),
+    });
+  }, []);
+
+  /* ---- 6. Audio silencieux : aide à garder la lecture / les contrôles en arrière-plan ---- */
+  useEffect(() => {
+    if (!silentRef.current) silentRef.current = createSilentAudio();
+    const a = silentRef.current;
+    if (playing && settings.keepAlive) a.play().catch(() => {});
+    else a.pause();
+  }, [playing, settings.keepAlive]);
+
+  /* ---- 7. Retour au premier plan : reprise automatique là où ça s'est arrêté ---- */
+  useEffect(() => {
+    let timer = 0;
+    const check = () => {
+      if (document.visibilityState !== 'visible') return;
+      clearTimeout(timer);
+      // petit délai : l'événement « pause » de l'iframe arrive parfois juste après le retour
+      timer = setTimeout(() => {
+        const L = live.current;
+        if (L.interrupted && !L.playing && L.settings.autoResume && L.track) actionsRef.current.resume();
+      }, 500);
+    };
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('pageshow', check);
+    window.addEventListener('focus', check);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('pageshow', check);
+      window.removeEventListener('focus', check);
+    };
+  }, []);
+
+  /* ------------------------------------------------------------------ Actions */
+
+  const play = useCallback(() => {
+    const yt = ytRef.current;
+    const { track: t } = live.current;
+    if (!yt || !t) return;
+    userPausedRef.current = false;
+    try {
+      if (yt.getPlayerState() === -1) yt.loadVideoById({ videoId: t.id, startSeconds: lastPosRef.current });
+      else yt.playVideo();
+    } catch { /* ignore */ }
+  }, []);
+
+  const pause = useCallback(() => {
+    userPausedRef.current = true;
+    try { ytRef.current?.pauseVideo(); } catch { /* ignore */ }
+  }, []);
+
+  /** Reprend à la position mémorisée ; si l'iframe est « morte », recharge la vidéo. */
+  const resume = useCallback(() => {
+    const yt = ytRef.current;
+    const { track: t, interrupted: intr } = live.current;
+    if (!yt || !t) return;
+    const at = Math.max(intr?.at || 0, lastPosRef.current);
+    userPausedRef.current = false;
+    ignorePauseUntil.current = Date.now() + 1500;
+    setInterrupted(null);
+    try {
+      yt.seekTo(at, true);
+      yt.playVideo();
+    } catch { /* ignore */ }
+    clearTimeout(watchdog.current);
+    watchdog.current = setTimeout(() => {
+      try {
+        const s = yt.getPlayerState();
+        if (s !== 1 && s !== 3) yt.loadVideoById({ videoId: t.id, startSeconds: at });
+      } catch { /* ignore */ }
+    }, 1500);
+  }, []);
+
+  const toggle = useCallback(() => {
+    const L = live.current;
+    if (L.playing) pause();
+    else if (L.interrupted) resume();
+    else play();
+  }, [pause, play, resume]);
+
+  const seek = useCallback((t) => {
+    const yt = ytRef.current;
+    if (!yt) return;
+    const dur = yt.getDuration?.() || Infinity;
+    const to = clamp(t, 0, dur);
+    ignorePauseUntil.current = Date.now() + 1000;
+    try { yt.seekTo(to, true); } catch { /* ignore */ }
+    lastPosRef.current = to;
+    setTime((x) => ({ ...x, current: to }));
+  }, []);
+
+  const seekBy = useCallback((d) => seek(lastPosRef.current + d), [seek]);
+
+  const next = useCallback(() => dispatch({ type: 'NEXT' }), []);
+  const prev = useCallback(() => {
+    if (lastPosRef.current > CONFIG.SKIP_BACK_RESTART_AFTER_S) {
+      seek(0);
+      play();
+    } else {
+      dispatch({ type: 'PREV' });
+    }
+  }, [seek, play]);
+
+  /** Lance une file : tracks[start] en premier ; opts.shuffle (bool) force le mode aléatoire. */
+  const playQueue = useCallback((tracks, start = 0, opts = {}) => {
+    if (!tracks?.length) return;
+    errorStreak.current = 0;
+    userPausedRef.current = false;
+    const first = opts.randomStart ? Math.floor(Math.random() * tracks.length) : start;
+    dispatch({ type: 'PLAY_QUEUE', tracks, start: first, shuffle: opts.shuffle });
+  }, []);
+
+  const jumpTo = useCallback((pos) => dispatch({ type: 'GO', pos }), []);
+  const toggleShuffle = useCallback(() => dispatch({ type: 'TOGGLE_SHUFFLE' }), []);
+  const cycleRepeat = useCallback(() => dispatch({ type: 'CYCLE_REPEAT' }), []);
+
+  const setVolume = useCallback((v) => {
+    const vol = clamp(Math.round(v), 0, 100);
+    try {
+      ytRef.current?.setVolume(vol);
+      if (vol > 0) ytRef.current?.unMute();
+    } catch { /* ignore */ }
+    setVolumeState(vol);
+    saveJSON(KEYS.volume, vol);
+  }, []);
+
+  const retryPlayer = useCallback(() => {
+    setApiError(null);
+    setAttempt((a) => a + 1);
+  }, []);
+
+  actionsRef.current = { play, pause, next, prev, seek, seekBy, resume };
+
+  /* ----------------------------------------------------------------- Valeurs */
+
+  const value = useMemo(
+    () => ({
+      hostRef, track,
+      queue: state.queue, order: state.order, pos: state.pos,
+      shuffle: state.shuffle, repeat: state.repeat,
+      playing, buffering, volume, ready, apiError, interrupted,
+      playQueue, jumpTo, toggle, play, pause, resume, next, prev, seek, seekBy,
+      setVolume, toggleShuffle, cycleRepeat, retryPlayer,
+    }),
+    [track, state.queue, state.order, state.pos, state.shuffle, state.repeat,
+      playing, buffering, volume, ready, apiError, interrupted,
+      playQueue, jumpTo, toggle, play, pause, resume, next, prev, seek, seekBy,
+      setVolume, toggleShuffle, cycleRepeat, retryPlayer]
+  );
+
+  return html`
+    <${StateCtx.Provider} value=${value}>
+      <${TimeCtx.Provider} value=${time}>${children}<//>
+    <//>
+  `;
+}
+
+export const usePlayer = () => useContext(StateCtx);
+export const usePlayerTime = () => useContext(TimeCtx);

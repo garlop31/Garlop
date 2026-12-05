@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Onde — recherche et écoute musicale</title>
+  <meta name="description" content="Cherche et écoute de la musique depuis YouTube, avec des playlists locales.">
+  <meta name="theme-color" content="#0d0e11">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Onde">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="css/styles.css">
+
+  <!-- React 18 sans étape de build : modules ES résolus via une import map.
+       Le service worker met ces fichiers en cache après le premier chargement. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "react": "https://esm.sh/react@18.3.1",
+      "react-dom/client": "https://esm.sh/react-dom@18.3.1/client?external=react",
+      "htm": "https://esm.sh/htm@3.1.1"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="root">
+    <div class="boot"><div class="boot__logo"></div><p>Chargement…</p></div>
+  </div>
+  <noscript>Onde a besoin de JavaScript pour fonctionner.</noscript>
+  <script>
+    // Si React n'arrive pas à se charger (hors ligne au tout premier lancement), on le dit.
+    setTimeout(function () {
+      var p = document.querySelector('.boot p');
+      if (p) p.textContent = 'Chargement long… Vérifie ta connexion (premier lancement : connexion requise).';
+    }, 8000);
+  </script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
