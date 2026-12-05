@@ -3,6 +3,7 @@ import { html } from '../lib/html.js';
 import { useSettings } from '../context/SettingsContext.js';
 import { useUI } from '../context/UIContext.js';
 import { Sheet } from './Sheet.js';
+import { DataSection } from './DataSection.js';
 
 function Switch({ label, hint, checked, onChange }) {
   return html`
@@ -16,7 +17,7 @@ function Switch({ label, hint, checked, onChange }) {
   `;
 }
 
-/** Réglages : clé API YouTube, options de lecture, installation de l'app. */
+/** Réglages : clé API YouTube, options de lecture, données (sauvegarde), installation de l'app. */
 export function SettingsSheet({ onClose }) {
   const { settings, set } = useSettings();
   const { canInstall, install } = useUI();
@@ -77,6 +78,8 @@ export function SettingsSheet({ onClose }) {
           onChange=${(v) => set({ keepScreenOn: v })}
         />
       </section>
+
+      <${DataSection} />
 
       <section class="settings-group">
         <h3>Application</h3>

@@ -32,6 +32,11 @@ function reducer(state, a) {
         tracks.splice(a.to, 0, moved);
         return { ...p, tracks };
       });
+    case 'merge': {
+      const byId = new Map(state.map((p) => [p.id, p]));
+      for (const p of a.playlists) byId.set(p.id, p);
+      return [...byId.values()];
+    }
     default:
       return state;
   }
@@ -73,9 +78,23 @@ export function PlaylistsProvider({ children }) {
     if (from !== to) dispatch({ type: 'reorder', id, from, to });
   }, []);
 
+  /** Fusionne des playlists importées (même id → remplacée). Renvoie { added, updated }. */
+  const importPlaylists = useCallback((list) => {
+    const clean = list.map((p) => ({
+      id: String(p.id),
+      name: String(p.name || 'Sans titre').slice(0, 60),
+      createdAt: Number(p.createdAt) || Date.now(),
+      tracks: p.tracks.filter((t) => t && t.id).map(slim),
+    }));
+    const existing = new Set(ref.current.map((p) => p.id));
+    const updated = clean.filter((p) => existing.has(p.id)).length;
+    dispatch({ type: 'merge', playlists: clean });
+    return { added: clean.length - updated, updated };
+  }, []);
+
   const value = useMemo(
-    () => ({ playlists, createPlaylist, renamePlaylist, deletePlaylist, addTrack, removeTrack, reorderTracks }),
-    [playlists, createPlaylist, renamePlaylist, deletePlaylist, addTrack, removeTrack, reorderTracks]
+    () => ({ playlists, createPlaylist, renamePlaylist, deletePlaylist, addTrack, removeTrack, reorderTracks, importPlaylists }),
+    [playlists, createPlaylist, renamePlaylist, deletePlaylist, addTrack, removeTrack, reorderTracks, importPlaylists]
   );
   return html`<${Ctx.Provider} value=${value}>${children}<//>`;
 }

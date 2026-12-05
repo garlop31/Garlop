@@ -8,9 +8,12 @@
  *
  * Penser à incrémenter VERSION à chaque déploiement pour renouveler le cache.
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = `onde-shell-${VERSION}`;
 const RUNTIME_CACHE = `onde-runtime-${VERSION}`;
+
+/** Sous-dossiers servis par d'autres applications : jamais interceptés par Onde. */
+const OTHER_APPS = ['gps/', 'gps-nav/'];
 
 const SHELL_FILES = [
   './',
@@ -26,6 +29,7 @@ const SHELL_FILES = [
   './src/lib/html.js',
   './src/lib/utils.js',
   './src/lib/storage.js',
+  './src/lib/backupFile.js',
   './src/lib/search.js',
   './src/lib/youtubeApi.js',
   './src/lib/mediaSession.js',
@@ -47,6 +51,7 @@ const SHELL_FILES = [
   './src/components/Dock.js',
   './src/components/AddToPlaylistSheet.js',
   './src/components/SettingsSheet.js',
+  './src/components/DataSection.js',
   './src/pages/SearchPage.js',
   './src/pages/PlaylistsPage.js',
 ];
@@ -75,6 +80,11 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+
+  // 0) Les autres applis du même site (ex. /gps/) ont leur propre service worker.
+  const scopePath = new URL(self.registration.scope).pathname;
+  const inOnde = url.pathname.startsWith(scopePath) && !OTHER_APPS.some((p) => url.pathname.startsWith(scopePath + p));
+  if (url.origin === self.location.origin && !inOnde) return;
 
   // 1) Même origine : stale-while-revalidate.
   if (url.origin === self.location.origin) {

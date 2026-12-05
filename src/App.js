@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { html } from './lib/html.js';
 import { SettingsProvider } from './context/SettingsContext.js';
-import { ToastProvider } from './context/ToastContext.js';
+import { ToastProvider, useToast } from './context/ToastContext.js';
 import { UIProvider, useUI } from './context/UIContext.js';
 import { PlaylistsProvider } from './context/PlaylistsContext.js';
 import { PlayerProvider } from './context/PlayerContext.js';
@@ -16,6 +16,17 @@ import { SettingsSheet } from './components/SettingsSheet.js';
 function initialTab() {
   const t = new URLSearchParams(location.search).get('tab');
   return t === 'playlists' ? 'playlists' : 'search';
+}
+
+/** Affiche un toast si une sauvegarde locale échoue (stockage plein, bloqué…). */
+function StorageErrorWatcher() {
+  const toast = useToast();
+  useEffect(() => {
+    const onError = (e) => toast(e.detail || 'Sauvegarde impossible', { duration: 6000 });
+    window.addEventListener('onde:storage-error', onError);
+    return () => window.removeEventListener('onde:storage-error', onError);
+  }, [toast]);
+  return null;
 }
 
 function Shell() {
@@ -33,6 +44,7 @@ function Shell() {
       </main>
     </div>
 
+    <${StorageErrorWatcher} />
     <${Dock} />
     <${TabBar} active=${tab} onChange=${setTab} />
 
