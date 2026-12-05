@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "Garlop GPS",
+    "slug": "garlop-gps",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#0b0e14",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.garlop.gps"
+    },
+    "android": {
+      "package": "com.garlop.gps",
+      "adaptiveIcon": {
+        "backgroundColor": "#0b0e14",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Garlop GPS utilise ta position pour afficher la carte, calculer les itinéraires et te guider."
+        }
+      ]
+    ]
+  }
+}
