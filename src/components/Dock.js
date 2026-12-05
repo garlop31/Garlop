@@ -5,6 +5,8 @@ import { duckLink, formatTime } from '../lib/utils.js';
 import { usePlayer, usePlayerTime } from '../context/PlayerContext.js';
 import { useSettings } from '../context/SettingsContext.js';
 import { useUI } from '../context/UIContext.js';
+import { useHistory } from '../context/HistoryContext.js';
+import { useDiscover } from '../context/DiscoverContext.js';
 import { useWakeLock } from '../hooks/useWakeLock.js';
 import { Icon } from './Icons.js';
 
@@ -51,10 +53,14 @@ export function Dock() {
   const { current, duration } = usePlayerTime();
   const { settings, set } = useSettings();
   const { openPicker } = useUI();
+  const { isLiked } = useHistory();
+  const D = useDiscover();
   const [open, setOpen] = useState(false);
   const [seekVal, setSeekVal] = useState(null);
   const { track, playing, buffering, interrupted } = P;
   const hasTrack = !!track;
+  const liked = isLiked(track);
+  const heartLabel = liked ? 'Retirer des coups de cœur' : 'J’aime (ajouter aux coups de cœur)';
 
   // Écran allumé tant que la vidéo est affichée (lecteur plein écran) et en lecture.
   useWakeLock(settings.keepScreenOn && playing && open);
@@ -92,7 +98,11 @@ export function Dock() {
       <div class="dock__top">
         <button class="icon-btn" onClick=${() => setOpen(false)} aria-label="Réduire le lecteur"><${Icon} name="chevron-down" /></button>
         <span class="dock__top-title">Lecture en cours</span>
-        <button class="icon-btn" onClick=${() => track && openPicker(track)} aria-label="Ajouter à une playlist" title="Ajouter à une playlist">
+        <button class="icon-btn ${liked ? 'is-on' : ''}" onClick=${() => track && D.likeTrack(track)} aria-pressed=${liked}
+          aria-label=${heartLabel} title=${heartLabel}>
+          <${Icon} name="heart" className=${liked ? 'icon--filled' : ''} />
+        </button>
+        <button class="icon-btn" disabled=${!track?.id} onClick=${() => track?.id && openPicker(track)} aria-label="Ajouter à une playlist" title="Ajouter à une playlist">
           <${Icon} name="list-plus" />
         </button>
       </div>
@@ -159,10 +169,16 @@ export function Dock() {
         </div>
 
         <div class="dock__extras">
-          <button class="btn btn--ghost btn--sm" onClick=${() => track && openPicker(track)}>
+          <button class="btn btn--ghost btn--sm" disabled=${!track?.id} onClick=${() => track?.id && openPicker(track)}>
             <${Icon} name="list-plus" size=${18} /> Ajouter à une playlist
           </button>
-          ${track
+          <button class="btn btn--ghost btn--sm" onClick=${() => track && D.startRadio(track)}>
+            <${Icon} name="radio" size=${18} /> Radio de ce titre
+          </button>
+          <button class="btn btn--ghost btn--sm" onClick=${() => track && D.dislikeTrack(track)}>
+            <${Icon} name="thumbs-down" size=${18} /> Moins comme ça
+          </button>
+          ${track?.id
             ? html`<a class="btn btn--ghost btn--sm" href=${duckLink(track.id)} target="_blank" rel="noopener noreferrer">
                 <${Icon} name="external" size=${18} /> Voir la page
               </a>`

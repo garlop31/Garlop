@@ -2,7 +2,11 @@ import { useState } from 'react';
 import { html } from '../lib/html.js';
 import { useSettings } from '../context/SettingsContext.js';
 import { useUI } from '../context/UIContext.js';
+import { useHistory } from '../context/HistoryContext.js';
+import { useToast } from '../context/ToastContext.js';
+import { clearMusicCache } from '../lib/music.js';
 import { Sheet } from './Sheet.js';
+import { DataSection } from './DataSection.js';
 
 function Switch({ label, hint, checked, onChange }) {
   return html`
@@ -16,11 +20,15 @@ function Switch({ label, hint, checked, onChange }) {
   `;
 }
 
-/** Réglages : clé API YouTube, options de lecture, installation de l'app. */
+/** Réglages : clé API YouTube, options de lecture, données (sauvegarde), installation de l'app. */
 export function SettingsSheet({ onClose }) {
   const { settings, set } = useSettings();
   const { canInstall, install } = useUI();
   const [showKey, setShowKey] = useState(false);
+  const [showLfm, setShowLfm] = useState(false);
+  const H = useHistory();
+  const toast = useToast();
+  const [confirmReset, setConfirmReset] = useState(false);
 
   return html`
     <${Sheet} title="Réglages" onClose=${onClose}>
@@ -57,6 +65,62 @@ export function SettingsSheet({ onClose }) {
       </section>
 
       <section class="settings-group">
+        <h3>Découvertes et Flow</h3>
+        <label class="field-label" for="lastfm-key">Clé API Last.fm (facultative)</label>
+        <div class="inline-form">
+          <input
+            id="lastfm-key"
+            class="field"
+            type=${showLfm ? 'text' : 'password'}
+            autoComplete="off"
+            spellCheck="false"
+            placeholder="32 caractères"
+            value=${settings.lastfmKey}
+            onChange=${(e) => { set({ lastfmKey: e.target.value.trim() }); }}
+          />
+          <button class="btn btn--ghost" type="button" onClick=${() => setShowLfm((s) => !s)}>
+            ${showLfm ? 'Masquer' : 'Afficher'}
+          </button>
+        </div>
+        <p class="hint">
+          Sans clé, les suggestions viennent de Deezer (artistes proches, titres phares). Avec une clé Last.fm
+          gratuite (last.fm/api/account/create), Onde trouve des <em>titres similaires</em> bien plus précis.
+          Les vidéos sont cherchées seulement au moment de la lecture, d’abord sans utiliser ta clé YouTube.
+        </p>
+        <${Switch}
+          label="Enregistrer l’historique d’écoute"
+          hint="Un titre compte après 30 s d’écoute ; zappé avant, il compte « en moins ». Reste sur cet appareil."
+          checked=${settings.history}
+          onChange=${(v) => set({ history: v })}
+        />
+        <${Switch}
+          label="Flow automatique le lundi"
+          hint="Prépare 50 titres chaque semaine à l’ouverture d’Onde (60 % proches, 30 % découvertes, 10 % favoris)."
+          checked=${settings.autoFlow}
+          onChange=${(v) => set({ autoFlow: v })}
+        />
+        ${H.history.hidden.length
+          ? html`<p class="hint">Artistes masqués (touche pour les rétablir) :</p>
+            <div class="chips chips--left">
+              ${H.history.hidden.map((a) => html`<button key=${a.key} class="chip" onClick=${() => H.unhideArtist(a.key)}>${a.name} ✕</button>`)}
+            </div>`
+          : null}
+        <div class="row-center">
+          <button class="btn btn--ghost btn--sm" onClick=${() => { clearMusicCache(); toast('Cache des suggestions vidé'); }}>Vider le cache des suggestions</button>
+          <button class="btn btn--ghost btn--sm" onClick=${() => setConfirmReset(true)}>Réinitialiser mes goûts</button>
+        </div>
+        ${confirmReset
+          ? html`<div class="paste-box">
+              <p class="hint">Efface l’historique, les coups de cœur, les « moins comme ça » et les artistes masqués. Les playlists sont conservées.</p>
+              <div class="row-center">
+                <button class="btn btn--danger btn--sm" onClick=${() => { H.resetTaste(); setConfirmReset(false); toast('Goûts réinitialisés'); }}>Tout effacer</button>
+                <button class="btn btn--ghost btn--sm" onClick=${() => setConfirmReset(false)}>Annuler</button>
+              </div>
+            </div>`
+          : null}
+      </section>
+
+      <section class="settings-group">
         <h3>Lecture en arrière-plan</h3>
         <${Switch}
           label="Audio de maintien"
@@ -77,6 +141,8 @@ export function SettingsSheet({ onClose }) {
           onChange=${(v) => set({ keepScreenOn: v })}
         />
       </section>
+
+      <${DataSection} />
 
       <section class="settings-group">
         <h3>Application</h3>

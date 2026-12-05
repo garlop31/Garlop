@@ -8,9 +8,12 @@
  *
  * Penser à incrémenter VERSION à chaque déploiement pour renouveler le cache.
  */
-const VERSION = 'v1';
+const VERSION = 'v3';
 const SHELL_CACHE = `onde-shell-${VERSION}`;
 const RUNTIME_CACHE = `onde-runtime-${VERSION}`;
+
+/** Sous-dossiers servis par d'autres applications : jamais interceptés par Onde. */
+const OTHER_APPS = ['gps/', 'gps-nav/'];
 
 const SHELL_FILES = [
   './',
@@ -26,7 +29,11 @@ const SHELL_FILES = [
   './src/lib/html.js',
   './src/lib/utils.js',
   './src/lib/storage.js',
+  './src/lib/backupFile.js',
   './src/lib/search.js',
+  './src/lib/music.js',
+  './src/lib/resolve.js',
+  './src/lib/taste.js',
   './src/lib/youtubeApi.js',
   './src/lib/mediaSession.js',
   './src/lib/silence.js',
@@ -37,6 +44,8 @@ const SHELL_FILES = [
   './src/context/UIContext.js',
   './src/context/PlaylistsContext.js',
   './src/context/PlayerContext.js',
+  './src/context/HistoryContext.js',
+  './src/context/DiscoverContext.js',
   './src/components/Icons.js',
   './src/components/Sheet.js',
   './src/components/Dialogs.js',
@@ -47,8 +56,10 @@ const SHELL_FILES = [
   './src/components/Dock.js',
   './src/components/AddToPlaylistSheet.js',
   './src/components/SettingsSheet.js',
+  './src/components/DataSection.js',
   './src/pages/SearchPage.js',
   './src/pages/PlaylistsPage.js',
+  './src/pages/DiscoverPage.js',
 ];
 
 self.addEventListener('install', (event) => {
@@ -75,6 +86,11 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+
+  // 0) Les autres applis du même site (ex. /gps/) ont leur propre service worker.
+  const scopePath = new URL(self.registration.scope).pathname;
+  const inOnde = url.pathname.startsWith(scopePath) && !OTHER_APPS.some((p) => url.pathname.startsWith(scopePath + p));
+  if (url.origin === self.location.origin && !inOnde) return;
 
   // 1) Même origine : stale-while-revalidate.
   if (url.origin === self.location.origin) {
