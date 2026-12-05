@@ -19,6 +19,7 @@
   ],
   "shortcuts": [
     { "name": "Rechercher", "url": "./?tab=search", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Découvrir (Flow)", "url": "./?tab=discover", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "Mes playlists", "url": "./?tab=playlists", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

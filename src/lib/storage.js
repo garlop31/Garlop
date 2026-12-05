@@ -19,10 +19,14 @@ export const KEYS = {
   session: 'onde.session.v1',   // file d'attente + mode lecture
   position: 'onde.position.v1', // position de lecture (secondes) du titre en cours
   volume: 'onde.volume.v1',
+  history: 'onde.history.v1',   // écoutes, coups de cœur, « moins comme ça »
+  flow: 'onde.flow.v1',         // Flow de la semaine
+  resolve: 'onde.resolve.v1',   // cache « artiste + titre » → vidéo YouTube (reconstructible)
+  disco: 'onde.disco.v1',       // cache des réponses Last.fm / Deezer (reconstructible)
 };
 
 /** Clés importantes (sauvegardées dans IndexedDB et dans l'export). */
-const DURABLE = [KEYS.playlists, KEYS.settings, KEYS.session, KEYS.volume];
+const DURABLE = [KEYS.playlists, KEYS.settings, KEYS.session, KEYS.volume, KEYS.history, KEYS.flow];
 const META_KEY = 'onde.meta.v1'; // { savedAt: { [clé]: ms }, lastExport: ms }
 
 const DB_NAME = 'onde-backup';
@@ -180,13 +184,21 @@ const BACKUP_VERSION = 1;
 /** Contenu JSON de la sauvegarde. La clé API n'est incluse que si demandé. */
 export function buildBackup({ includeKey = false } = {}) {
   const settings = loadJSON(KEYS.settings, {});
-  if (!includeKey) delete settings.apiKey;
+  if (!includeKey) {
+    delete settings.apiKey;
+    delete settings.lastfmKey;
+  }
   return JSON.stringify(
     {
       app: BACKUP_APP,
       version: BACKUP_VERSION,
       exportedAt: new Date().toISOString(),
-      data: { playlists: loadJSON(KEYS.playlists, []), settings },
+      data: {
+        playlists: loadJSON(KEYS.playlists, []),
+        settings,
+        history: loadJSON(KEYS.history, null),
+        flow: loadJSON(KEYS.flow, null),
+      },
     },
     null,
     1,
@@ -208,5 +220,7 @@ export function parseBackup(text) {
   const playlists = Array.isArray(obj.data.playlists) ? obj.data.playlists : [];
   const valid = playlists.every((p) => p && typeof p.id === 'string' && Array.isArray(p.tracks));
   if (!valid) throw new Error('Sauvegarde endommagée (playlists illisibles).');
-  return { playlists, settings: obj.data.settings || {}, exportedAt: obj.exportedAt };
+  const history = obj.data.history && typeof obj.data.history === 'object' ? obj.data.history : null;
+  const flow = obj.data.flow && Array.isArray(obj.data.flow.tracks) ? obj.data.flow : null;
+  return { playlists, settings: obj.data.settings || {}, history, flow, exportedAt: obj.exportedAt };
 }

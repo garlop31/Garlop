@@ -7,6 +7,8 @@ import { copyText, shareOrDownload, todayStamp } from '../lib/backupFile.js';
 import { usePlaylists } from '../context/PlaylistsContext.js';
 import { useSettings } from '../context/SettingsContext.js';
 import { useToast } from '../context/ToastContext.js';
+import { useHistory } from '../context/HistoryContext.js';
+import { useDiscover } from '../context/DiscoverContext.js';
 
 const DAY = 86_400_000;
 
@@ -23,6 +25,8 @@ export function DataSection() {
   const toast = useToast();
   const { playlists, importPlaylists } = usePlaylists();
   const { settings, set } = useSettings();
+  const { history, importHistory } = useHistory();
+  const { importFlow } = useDiscover();
   const [st, setSt] = useState(getStorageStatus);
   const [includeKey, setIncludeKey] = useState(false);
   const [pasting, setPasting] = useState(false);
@@ -55,10 +59,13 @@ export function DataSection() {
     try {
       const backup = parseBackup(text);
       const { added, updated } = importPlaylists(backup.playlists);
-      // On garde la clé API actuelle si la sauvegarde n'en contient pas
-      const { apiKey, ...rest } = backup.settings;
-      set({ ...rest, ...(apiKey ? { apiKey } : {}) });
-      toast(`Restauré : ${added} playlist(s) ajoutée(s), ${updated} mise(s) à jour`);
+      // On garde les clés API actuelles si la sauvegarde n'en contient pas
+      const { apiKey, lastfmKey, ...rest } = backup.settings;
+      set({ ...rest, ...(apiKey ? { apiKey } : {}), ...(lastfmKey ? { lastfmKey } : {}) });
+      if (backup.history) importHistory(backup.history);
+      if (backup.flow) importFlow(backup.flow);
+      const n = backup.history?.plays?.length || 0;
+      toast(`Restauré : ${added} playlist(s) ajoutée(s), ${updated} mise(s) à jour${n ? `, ${n} écoute(s)` : ''}`);
       setPasting(false);
       setPasted('');
     } catch (e) {
@@ -76,7 +83,7 @@ export function DataSection() {
     <section class="settings-group">
       <h3>Mes données</h3>
       <p class="hint">
-        ${playlists.length} playlist(s), ${tracks} titre(s), enregistrées sur cet appareil (double copie).
+        ${playlists.length} playlist(s), ${tracks} titre(s), ${history.plays.length} écoute(s) et ${history.likes.length} coup(s) de cœur, enregistrés sur cet appareil (double copie).
         <br />Stockage protégé : ${st.persisted === true ? html`<span class="ok">oui</span>` : st.persisted === false ? 'non (le navigateur peut l’effacer)' : 'inconnu'}${' · '}Copie de secours : ${st.idbOk === false ? html`<span class="danger-text">indisponible</span>` : 'active'}
         <br />Dernier enregistrement : ${st.lastSave ? new Date(st.lastSave).toLocaleTimeString('fr-FR') : '—'}${' · '}Dernière sauvegarde exportée : ${html`<span class=${stale ? 'danger-text' : ''}>${ago(st.lastExport)}</span>`}
       </p>
@@ -102,14 +109,14 @@ export function DataSection() {
         : null}
 
       <label class="switch-row">
-        <span>Inclure la clé API dans la sauvegarde
+        <span>Inclure les clés API dans la sauvegarde
           <small class="hint">Désactivé par défaut : un fichier qui circule ne doit pas contenir ta clé.</small></span>
-        <input type="checkbox" checked=${includeKey} disabled=${!settings.apiKey} onChange=${(e) => setIncludeKey(e.target.checked)} />
+        <input type="checkbox" checked=${includeKey} disabled=${!settings.apiKey && !settings.lastfmKey} onChange=${(e) => setIncludeKey(e.target.checked)} />
       </label>
 
       <p class="hint">
-        L’import <strong>ajoute</strong> les playlists de la sauvegarde sans supprimer les autres (une playlist
-        identique est mise à jour). Pour éviter les pertes : DuckDuckGo → menu « … » → « Protéger le site » ;
+        L’import <strong>ajoute</strong> les playlists et l’historique de la sauvegarde sans rien supprimer
+        (une playlist identique est mise à jour). Pour éviter les pertes : DuckDuckGo → menu « … » → « Protéger le site » ;
         Safari → ajoute Onde à l’écran d’accueil et ouvre-la depuis l’icône.
       </p>
     </section>

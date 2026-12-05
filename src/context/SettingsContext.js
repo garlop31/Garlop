@@ -9,6 +9,9 @@ const DEFAULTS = {
   keepScreenOn: true,  // Wake Lock quand le lecteur plein écran est affiché
   autoResume: true,    // reprise automatique après une interruption
   keepAlive: true,     // audio silencieux pour maintenir la lecture en arrière-plan
+  lastfmKey: '',       // clé API Last.fm (facultative) : meilleures recommandations
+  history: true,       // enregistrer l'historique d'écoute (sert au Flow et à Découvrir)
+  autoFlow: true,      // préparer le Flow de la semaine automatiquement le lundi
 };
 
 const Ctx = createContext(null);

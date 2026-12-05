@@ -20,6 +20,13 @@ const STROKE = {
   music: () => html`<g><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></g>`,
   alert: () => html`<g><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16h.01" /></g>`,
   check: () => html`<path d="m5 12 5 5L20 7" />`,
+  heart: () => html`<path d="M12 20s-7-4.4-9-9.2C1.8 7.6 4 4.5 7.2 4.5c2 0 3.4 1.1 4.8 2.9 1.4-1.8 2.8-2.9 4.8-2.9 3.2 0 5.4 3.1 4.2 6.3C19 15.6 12 20 12 20z" />`,
+  'thumbs-down': () => html`<g><path d="M17 4h3v10h-3z" /><path d="M17 14l-4 7a2.5 2.5 0 0 1-2.4-3.1L11.3 15H5.6a2 2 0 0 1-2-2.4l1.4-7A2 2 0 0 1 7 4h10" /></g>`,
+  radio: () => html`<g><circle cx="12" cy="12" r="2" /><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8" /></g>`,
+  sparkles: () => html`<g><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></g>`,
+  clock: () => html`<g><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></g>`,
+  refresh: () => html`<g><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8" /><path d="M4 3v5h5" /><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16" /><path d="M20 21v-5h-5" /></g>`,
+  save: () => html`<g><path d="M5 4h11l3 3v13H5z" /><path d="M8 4v5h7V4M8 20v-6h8v6" /></g>`,
   wifi: () => html`<g><path d="M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0" /><path d="M12 20h.01" /></g>`,
 };
 

@@ -9,11 +9,18 @@ export function Equalizer({ active }) {
   return html`<span class="eq ${active ? 'eq--on' : ''}" aria-hidden="true"><i></i><i></i><i></i></span>`;
 }
 
-/** Miniature + badge de durée (réutilisée par les résultats et les playlists). */
+/**
+ * Miniature + badge de durée (réutilisée par les résultats, les playlists et Découvrir).
+ * Titre recommandé pas encore associé à une vidéo : pochette (Deezer) ou initiale de l'artiste.
+ */
 export function Thumb({ track, current, playing }) {
   return html`
     <span class="thumb">
-      <img src=${thumbUrl(track.id)} alt="" loading="lazy" width="320" height="180" />
+      ${track.id
+        ? html`<img src=${thumbUrl(track.id)} alt="" loading="lazy" width="320" height="180" />`
+        : track.img
+          ? html`<img class="thumb__cover" src=${track.img} alt="" loading="lazy" referrerpolicy="no-referrer" />`
+          : html`<span class="thumb__ph" aria-hidden="true">${(track.artist || '?').trim().charAt(0).toUpperCase()}</span>`}
       ${track.duration ? html`<span class="badge">${formatTime(track.duration)}</span>` : null}
       ${current ? html`<span class="thumb__now"><${Equalizer} active=${playing} /></span>` : null}
     </span>

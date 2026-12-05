@@ -3,10 +3,11 @@ import { Icon } from './Icons.js';
 
 const TABS = [
   { id: 'search', label: 'Recherche', icon: 'search' },
+  { id: 'discover', label: 'Découvrir', icon: 'sparkles' },
   { id: 'playlists', label: 'Playlists', icon: 'playlist' },
 ];
 
-/** Onglets fixes en bas de l'écran : Recherche / Playlists. */
+/** Onglets fixes en bas de l'écran : Recherche / Découvrir / Playlists. */
 export function TabBar({ active, onChange }) {
   return html`
     <nav class="tabbar" aria-label="Navigation principale">

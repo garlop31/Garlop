@@ -199,8 +199,21 @@ async function freeSearch(q, { signal }) {
 
 /* ------------------------------------------------------------------------ Entrée */
 
-export async function searchYouTube(query, { apiKey = '', signal } = {}) {
+/**
+ * `freeFirst` : essaie d'abord les sources gratuites et n'utilise la clé qu'en dernier recours
+ * (utilisé pour retrouver les titres du Flow / des découvertes sans brûler le quota).
+ */
+export async function searchYouTube(query, { apiKey = '', signal, freeFirst = false } = {}) {
   const q = query.trim();
+  if (freeFirst && apiKey) {
+    try {
+      const r = await searchYouTube(q, { signal });
+      if (r.tracks.length) return r;
+    } catch (e) {
+      if (signal?.aborted || e.code === 'offline') throw e;
+    }
+    return searchYouTube(q, { apiKey, signal });
+  }
   const key = `${apiKey ? 'api' : 'free'}:${q.toLowerCase()}`;
   if (cache.has(key)) return cache.get(key);
 

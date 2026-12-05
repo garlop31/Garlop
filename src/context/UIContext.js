@@ -7,7 +7,15 @@ import { html } from '../lib/html.js';
  */
 const Ctx = createContext(null);
 
+const TABS = ['search', 'discover', 'playlists'];
+/** Onglet initial : ?tab=playlists ou ?tab=discover (raccourcis de l'app installée). */
+function initialTab() {
+  const t = new URLSearchParams(location.search).get('tab');
+  return TABS.includes(t) ? t : 'search';
+}
+
 export function UIProvider({ children }) {
+  const [tab, setTab] = useState(initialTab);
   const [pickerTrack, setPickerTrack] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [installEvent, setInstallEvent] = useState(null);
@@ -28,6 +36,8 @@ export function UIProvider({ children }) {
 
   const value = useMemo(
     () => ({
+      tab,
+      setTab,
       pickerTrack,
       openPicker: (track) => setPickerTrack(track),
       closePicker: () => setPickerTrack(null),
@@ -42,7 +52,7 @@ export function UIProvider({ children }) {
         setInstallEvent(null);
       },
     }),
-    [pickerTrack, settingsOpen, installEvent]
+    [tab, pickerTrack, settingsOpen, installEvent]
   );
   return html`<${Ctx.Provider} value=${value}>${children}<//>`;
 }

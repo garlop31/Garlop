@@ -15,11 +15,18 @@ Le site GitHub Pages est servi depuis la racine de `main` : https://garlop31.git
 - Option envisagée : comptes + synchronisation en ligne (Supabase/Firebase) si l'utilisateur veut retrouver ses
   données sur plusieurs appareils. Non fait pour l'instant (protections locales + export/import suffisent).
 
+## Onde : Découvrir / Flow (fait)
+- Historique, Flow hebdo (50 titres, lundi), radio, J'aime / Moins comme ça : `src/lib/{music,resolve,taste}.js`,
+  `src/context/{History,Discover}Context.js`, `src/pages/DiscoverPage.js`. Recommandations Deezer (JSONP, sans clé)
+  ou Last.fm (clé saisie dans l'app) ; vidéo YouTube trouvée au moment de la lecture (sources gratuites d'abord).
+- Proposé mais pas demandé : une tâche planifiée Claude qui générerait un Flow chaque semaine.
+
 ## Règles à respecter
 - Données utilisateur : toujours en double copie (localStorage + IndexedDB) côté web, avec export/import de
   sauvegarde. L'utilisateur ouvre les PWA dans DuckDuckGo (site « protégé »), sur iPhone.
 - Aucune clé API dans le dépôt (il est public) : la clé HERE est saisie dans l'app ; `deploy:web` refuse de publier
   si la clé du `.env` se retrouve dans les fichiers générés.
 - Le service worker d'Onde ignore `/gps/` ; celui du GPS a la portée `/Garlop/gps/`.
+- Onde : tout nouveau fichier de `src/` doit être ajouté à `SHELL_FILES` dans `sw.js`, et `VERSION` incrémentée.
 - `.nojekyll` à la racine est indispensable (sinon GitHub Pages ignore `gps/_expo/`).
 - Textes de l'interface en français.

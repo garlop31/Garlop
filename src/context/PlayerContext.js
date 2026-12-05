@@ -6,12 +6,14 @@ import { CONFIG } from '../config.js';
 import { KEYS, loadJSON, saveJSON } from '../lib/storage.js';
 import { clamp, shuffleArray } from '../lib/utils.js';
 import { loadYouTubeAPI } from '../lib/youtubeApi.js';
+import { resolveTrack, withCachedId } from '../lib/resolve.js';
 import {
   registerMediaHandlers, setMediaMetadata, setMediaPlaybackState, setMediaPosition,
 } from '../lib/mediaSession.js';
 import { createSilentAudio } from '../lib/silence.js';
 import { useSettings } from './SettingsContext.js';
 import { useToast } from './ToastContext.js';
+import { useHistory } from './HistoryContext.js';
 
 /**
  * ╔══════════════════════════════════════════════════════════════════════════╗
@@ -85,6 +87,21 @@ function reducer(s, a) {
       const cur = s.order[s.pos];
       return { ...s, shuffle, order: buildOrder(s.queue.length, shuffle, cur), pos: shuffle ? 0 : cur };
     }
+    case 'RESOLVE': {
+      // Un titre « artiste + titre » (Flow, Découvrir, radio) a trouvé sa vidéo YouTube.
+      const cur = s.queue[a.index];
+      if (!cur || cur.title !== a.track.title || cur.artist !== a.track.artist) return s; // file remplacée entre-temps
+      const queue = s.queue.slice();
+      queue[a.index] = a.track;
+      return a.load ? { ...s, queue, nonce: s.nonce + 1 } : { ...s, queue };
+    }
+    case 'SET_UPCOMING': {
+      // Remplace la suite de la file sans interrompre le titre en cours (radio).
+      const cur = s.pos >= 0 ? s.queue[s.order[s.pos]] : null;
+      if (!cur) return s;
+      const queue = [cur, ...a.tracks];
+      return { ...s, queue, order: queue.map((_, i) => i), pos: 0, shuffle: false };
+    }
     case 'CYCLE_REPEAT':
       return { ...s, repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off' };
     default:
@@ -117,13 +134,18 @@ const ERROR_MESSAGES = {
   101: 'Lecture intégrée interdite pour cette vidéo',
   150: 'Lecture intégrée interdite pour cette vidéo',
   153: 'Le lecteur exige une page servie en http(s), pas en file://',
+  notfound: 'Titre introuvable sur YouTube',
 };
+
+/** Durée d'écoute à partir de laquelle un titre compte dans l'historique. */
+const LISTEN_MIN_S = 30;
 
 /* ------------------------------------------------------------------- Provider */
 
 export function PlayerProvider({ children }) {
   const { settings } = useSettings();
   const toast = useToast();
+  const { recordListen } = useHistory();
   const [state, dispatch] = useReducer(reducer, undefined, init);
 
   const [ready, setReady] = useState(false);
@@ -144,12 +166,20 @@ export function PlayerProvider({ children }) {
   const watchdog = useRef(0);
   const silentRef = useRef(null);
   const actionsRef = useRef({});
+  const listenRef = useRef({ track: null, secs: 0, done: false }); // écoute en cours (historique)
 
   const track = state.pos >= 0 ? state.queue[state.order[state.pos]] || null : null;
 
   // Dernières valeurs, lisibles depuis les callbacks du lecteur sans les recréer.
   const live = useRef({});
-  live.current = { state, track, settings, playing, interrupted, toast, volume };
+  live.current = { state, track, settings, playing, interrupted, toast, volume, recordListen };
+
+  /** Clôt l'écoute précédente : zappée entre 3 et 30 s → comptée « en moins » pour les goûts. */
+  function finalizeListen() {
+    const L = listenRef.current;
+    if (L.track && !L.done && L.secs >= 3) live.current.recordListen(L.track, 'skip');
+    listenRef.current = { track: null, secs: 0, done: false };
+  }
 
   /* ---- 1. Création du lecteur YouTube (une seule fois) ---- */
   useEffect(() => {
@@ -233,6 +263,27 @@ export function PlayerProvider({ children }) {
   useEffect(() => {
     const yt = ytRef.current;
     if (!ready || !yt || !track) return;
+    finalizeListen();
+
+    // Titre recommandé sans vidéo : on cherche la vidéo YouTube, puis on relance cet effet.
+    if (!track.id) {
+      const nonce = state.nonce;
+      const index = state.order[state.pos];
+      const known = withCachedId(track);
+      if (known.id) { dispatch({ type: 'RESOLVE', index, track: known, load: true }); return; }
+      setBuffering(true);
+      setTime({ current: 0, duration: track.duration || 0 });
+      resolveTrack(track, { apiKey: live.current.settings.apiKey })
+        .then((t) => dispatch({ type: 'RESOLVE', index, track: t, load: live.current.state.nonce === nonce }))
+        .catch(() => {
+          if (live.current.state.nonce !== nonce) return;
+          setBuffering(false);
+          onYTError('notfound');
+        });
+      return;
+    }
+
+    listenRef.current = { track, secs: 0, done: false };
     const startAt = state.startAt || 0;
     const autoplay = state.autoplay;
 
@@ -275,6 +326,14 @@ export function PlayerProvider({ children }) {
       setTime((t) => (Math.abs(t.current - cur) < 0.25 && t.duration === dur ? t : { current: cur, duration: dur }));
       if (live.current.playing) {
         lastPosRef.current = cur;
+        const L = listenRef.current;
+        if (L.track && !L.done) {
+          L.secs += 0.5;
+          if (L.secs >= Math.min(LISTEN_MIN_S, (dur || L.track.duration || 60) * 0.5)) {
+            L.done = true;
+            live.current.recordListen(L.track, 'play');
+          }
+        }
         n += 1;
         if (n % 6 === 0) saveJSON(KEYS.position, Math.floor(cur));
         if (n % 2 === 0) setMediaPosition(cur, dur);
@@ -291,8 +350,27 @@ export function PlayerProvider({ children }) {
     });
   }, [state.queue, state.order, state.pos, state.shuffle, state.repeat]);
 
+  /* ---- 4 bis. Préparation des 2 titres suivants (vidéo cherchée à l'avance : pas de blanc) ---- */
+  useEffect(() => {
+    if (!track?.id) return;
+    const s = live.current.state;
+    let p = s.pos;
+    for (let k = 0; k < 2; k++) {
+      const n = nextPos({ ...s, pos: p }, false);
+      if (n == null || n === s.pos) break;
+      const index = s.order[n];
+      const t = s.queue[index];
+      if (t && !t.id) {
+        resolveTrack(t, { apiKey: live.current.settings.apiKey })
+          .then((r) => dispatch({ type: 'RESOLVE', index, track: r, load: false }))
+          .catch(() => {});
+      }
+      p = n;
+    }
+  }, [track?.id, state.queue, state.order]);
+
   /* ---- 5. Media Session ---- */
-  useEffect(() => { setMediaMetadata(track); }, [track?.id]);
+  useEffect(() => { if (track?.id) setMediaMetadata(track); }, [track?.id]);
   useEffect(() => { setMediaPlaybackState(playing); }, [playing]);
   useEffect(() => {
     registerMediaHandlers({
@@ -341,7 +419,7 @@ export function PlayerProvider({ children }) {
   const play = useCallback(() => {
     const yt = ytRef.current;
     const { track: t } = live.current;
-    if (!yt || !t) return;
+    if (!yt || !t?.id) return;
     userPausedRef.current = false;
     try {
       if (yt.getPlayerState() === -1) yt.loadVideoById({ videoId: t.id, startSeconds: lastPosRef.current });
@@ -358,7 +436,7 @@ export function PlayerProvider({ children }) {
   const resume = useCallback(() => {
     const yt = ytRef.current;
     const { track: t, interrupted: intr } = live.current;
-    if (!yt || !t) return;
+    if (!yt || !t?.id) return;
     const at = Math.max(intr?.at || 0, lastPosRef.current);
     userPausedRef.current = false;
     ignorePauseUntil.current = Date.now() + 1500;
@@ -416,6 +494,8 @@ export function PlayerProvider({ children }) {
   }, []);
 
   const jumpTo = useCallback((pos) => dispatch({ type: 'GO', pos }), []);
+  /** Remplace les titres à venir (radio) en gardant le titre en cours. */
+  const setUpcoming = useCallback((tracks) => dispatch({ type: 'SET_UPCOMING', tracks }), []);
   const toggleShuffle = useCallback(() => dispatch({ type: 'TOGGLE_SHUFFLE' }), []);
   const cycleRepeat = useCallback(() => dispatch({ type: 'CYCLE_REPEAT' }), []);
 
@@ -444,12 +524,12 @@ export function PlayerProvider({ children }) {
       queue: state.queue, order: state.order, pos: state.pos,
       shuffle: state.shuffle, repeat: state.repeat,
       playing, buffering, volume, ready, apiError, interrupted,
-      playQueue, jumpTo, toggle, play, pause, resume, next, prev, seek, seekBy,
+      playQueue, jumpTo, setUpcoming, toggle, play, pause, resume, next, prev, seek, seekBy,
       setVolume, toggleShuffle, cycleRepeat, retryPlayer,
     }),
     [track, state.queue, state.order, state.pos, state.shuffle, state.repeat,
       playing, buffering, volume, ready, apiError, interrupted,
-      playQueue, jumpTo, toggle, play, pause, resume, next, prev, seek, seekBy,
+      playQueue, jumpTo, setUpcoming, toggle, play, pause, resume, next, prev, seek, seekBy,
       setVolume, toggleShuffle, cycleRepeat, retryPlayer]
   );
 
