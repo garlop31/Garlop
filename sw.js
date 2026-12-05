@@ -13,7 +13,7 @@ const SHELL_CACHE = `onde-shell-${VERSION}`;
 const RUNTIME_CACHE = `onde-runtime-${VERSION}`;
 
 /** Sous-dossiers servis par d'autres applications : jamais interceptés par Onde. */
-const OTHER_APPS = ['gps/', 'gps-nav/'];
+const OTHER_APPS = ['gps/']; // redirection vers garlop31.github.io/garlop-gps/ (+ son propre sw.js)
 
 const SHELL_FILES = [
   './',

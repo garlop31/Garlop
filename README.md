@@ -1,6 +1,5 @@
-> Ce dépôt contient deux applications : **Onde** (ci-dessous, à la racine) et **Garlop GPS**
-> (navigation, code dans [`gps-nav/`](gps-nav/README.md), version web publiée dans `gps/` →
-> https://garlop31.github.io/Garlop/gps/).
+> **Garlop GPS** a désormais son propre dépôt : [garlop31/garlop-gps](https://github.com/garlop31/garlop-gps)
+> → https://garlop31.github.io/garlop-gps/ (l'ancienne adresse `/Garlop/gps/` y redirige).
 
 # Onde — recherche et écoute musicale (PWA)
 

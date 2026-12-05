@@ -1,19 +1,12 @@
 # Dépôt Garlop — notes pour les prochaines sessions
 
-Le site GitHub Pages est servi depuis la racine de `main` : https://garlop31.github.io/Garlop/
+Ce dépôt contient **Onde**, PWA musicale sans build (React via esm.sh + htm), servie par GitHub Pages depuis la
+racine de `main` : https://garlop31.github.io/Garlop/
 
-| Dossier | Quoi | Adresse publique |
-|---|---|---|
-| `/` (index.html, src/, css/, sw.js) | **Onde**, PWA musicale sans build (React via esm.sh + htm) | `/Garlop/` |
-| `gps-nav/` | **Garlop GPS**, code source Expo/React Native (iOS, Android **et web**) | — |
-| `gps/` | Version web de Garlop GPS **générée** (`cd gps-nav && npm run deploy:web`) — ne pas éditer à la main | `/Garlop/gps/` |
-
-## Feuille de route (demandée par l'utilisateur)
-- **Plus tard : publier Garlop GPS en vraie application mobile** (l'utilisateur a un iPhone). Le code de `gps-nav/`
-  est déjà commun iOS/Android/web ; il restera : compte Apple Developer, build EAS, icônes natives, éventuellement
-  guidage en arrière-plan (expo-task-manager) et un module de choix de fichier pour l'import de sauvegarde.
-- Option envisagée : comptes + synchronisation en ligne (Supabase/Firebase) si l'utilisateur veut retrouver ses
-  données sur plusieurs appareils. Non fait pour l'instant (protections locales + export/import suffisent).
+**Garlop GPS** a son propre dépôt depuis décembre 2026 : `garlop31/garlop-gps` → https://garlop31.github.io/garlop-gps/
+(feuille de route de l'app mobile, règles HERE… dans son CLAUDE.md). Ici ne reste que `gps/` : une page de
+redirection + un `sw.js` « interrupteur » qui désinscrit l'ancien service worker. Ne pas les supprimer tant que des
+appareils peuvent avoir l'ancienne adresse en favori.
 
 ## Onde : Découvrir / Flow (fait)
 - Historique, Flow hebdo (50 titres, lundi), radio, J'aime / Moins comme ça : `src/lib/{music,resolve,taste}.js`,
@@ -24,9 +17,7 @@ Le site GitHub Pages est servi depuis la racine de `main` : https://garlop31.git
 ## Règles à respecter
 - Données utilisateur : toujours en double copie (localStorage + IndexedDB) côté web, avec export/import de
   sauvegarde. L'utilisateur ouvre les PWA dans DuckDuckGo (site « protégé »), sur iPhone.
-- Aucune clé API dans le dépôt (il est public) : la clé HERE est saisie dans l'app ; `deploy:web` refuse de publier
-  si la clé du `.env` se retrouve dans les fichiers générés.
-- Le service worker d'Onde ignore `/gps/` ; celui du GPS a la portée `/Garlop/gps/`.
+- Aucune clé API dans le dépôt (il est public) : les clés sont saisies dans l'app.
+- Le service worker d'Onde ignore `/gps/`.
 - Onde : tout nouveau fichier de `src/` doit être ajouté à `SHELL_FILES` dans `sw.js`, et `VERSION` incrémentée.
-- `.nojekyll` à la racine est indispensable (sinon GitHub Pages ignore `gps/_expo/`).
 - Textes de l'interface en français.
