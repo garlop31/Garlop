@@ -52,10 +52,16 @@ export function registerMediaHandlers(handlers) {
     stop: () => handlers.pause(),
     previoustrack: () => handlers.prev(),
     nexttrack: () => handlers.next(),
-    seekbackward: (d) => handlers.seekBy(-(d?.seekOffset || 10)),
-    seekforward: (d) => handlers.seekBy(d?.seekOffset || 10),
     seekto: (d) => handlers.seek(d.seekTime),
   };
+  // Volontairement NON enregistrés : sur iOS / CarPlay, dès que seekbackward / seekforward
+  // existent, le système affiche « ±10 s » à la place de « titre précédent / suivant ».
+  // On les retire explicitement pour garder les boutons précédent / suivant.
+  for (const action of ['seekbackward', 'seekforward']) {
+    try {
+      navigator.mediaSession.setActionHandler(action, null);
+    } catch { /* action non supportée */ }
+  }
   for (const [action, fn] of Object.entries(map)) {
     try {
       navigator.mediaSession.setActionHandler(action, fn);

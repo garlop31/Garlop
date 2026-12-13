@@ -430,3 +430,6 @@ img { display: block; max-width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
+
+/* Mode expérimental « contrôles natifs » : la vidéo du lecteur agrandi devient cliquable. */
+.dock--open .dock__video iframe { pointer-events: auto; }
