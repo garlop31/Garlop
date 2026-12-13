@@ -189,9 +189,12 @@ export function PlayerProvider({ children }) {
         if (cancelled || !hostRef.current || ytRef.current) return;
         const mount = document.createElement('div'); // YouTube remplace ce nœud par l'iframe
         hostRef.current.appendChild(mount);
+        // Mode « contrôles YouTube natifs » (réglage, lu au démarrage) : affiche le bouton plein
+        // écran de YouTube. Sur iPhone, le plein écran natif permet l'image dans l'image (PiP).
+        const native = !!live.current.settings.nativeControls;
         const playerVars = {
-          playsinline: 1, controls: 0, rel: 0, modestbranding: 1,
-          iv_load_policy: 3, disablekb: 1, fs: 0,
+          playsinline: 1, controls: native ? 1 : 0, rel: 0, modestbranding: 1,
+          iv_load_policy: 3, disablekb: native ? 0 : 1, fs: native ? 1 : 0,
         };
         if (location.protocol.startsWith('http')) playerVars.origin = location.origin;
 

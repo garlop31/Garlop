@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { html } from '../lib/html.js';
-import { CONFIG } from '../config.js';
 import { duckLink, formatTime } from '../lib/utils.js';
 import { usePlayer, usePlayerTime } from '../context/PlayerContext.js';
 import { useSettings } from '../context/SettingsContext.js';
@@ -189,7 +188,6 @@ export function Dock() {
           <span>Garder l’écran allumé pendant la vidéo</span>
           <input type="checkbox" checked=${settings.keepScreenOn} onChange=${(e) => set({ keepScreenOn: e.target.checked })} />
         </label>
-        <p class="hint">Saut avant / arrière de ${CONFIG.SEEK_STEP_S} s disponible depuis l’écran de verrouillage.</p>
       </div>
     </section>
   `;

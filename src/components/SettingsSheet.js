@@ -121,6 +121,16 @@ export function SettingsSheet({ onClose }) {
       </section>
 
       <section class="settings-group">
+        <h3>Expérimental</h3>
+        <${Switch}
+          label="Contrôles YouTube natifs (plein écran / PiP)"
+          hint="Rend la vidéo cliquable dans le lecteur agrandi et affiche le bouton plein écran de YouTube. Sur iPhone, quitter l’app depuis le plein écran peut lancer l’image dans l’image. Fermer puis rouvrir l’app après avoir changé ce réglage."
+          checked=${settings.nativeControls}
+          onChange=${(v) => set({ nativeControls: v })}
+        />
+      </section>
+
+      <section class="settings-group">
         <h3>Lecture en arrière-plan</h3>
         <${Switch}
           label="Audio de maintien"
