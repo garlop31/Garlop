@@ -11,6 +11,8 @@ import {
   registerMediaHandlers, setMediaMetadata, setMediaPlaybackState, setMediaPosition,
 } from '../lib/mediaSession.js';
 import { createSilentAudio } from '../lib/silence.js';
+import { getCoverUrl, getFileUrl, isLocalId, trimUrls } from '../lib/files.js';
+import { createLocalPlayer } from '../lib/localPlayer.js';
 import { useSettings } from './SettingsContext.js';
 import { useToast } from './ToastContext.js';
 import { useHistory } from './HistoryContext.js';
@@ -135,6 +137,7 @@ const ERROR_MESSAGES = {
   150: 'Lecture intégrée interdite pour cette vidéo',
   153: 'Le lecteur exige une page servie en http(s), pas en file://',
   notfound: 'Titre introuvable sur YouTube',
+  nofile: 'Fichier absent de cet appareil : réimporte-le dans Playlists › Mes fichiers',
 };
 
 /** Durée d'écoute à partir de laquelle un titre compte dans l'historique. */
@@ -159,6 +162,7 @@ export function PlayerProvider({ children }) {
 
   const hostRef = useRef(null);          // <div> fourni par le Dock
   const ytRef = useRef(null);            // instance YT.Player
+  const localRef = useRef(null);         // lecteur des fichiers de l'utilisateur (hors ligne)
   const userPausedRef = useRef(true);    // true = l'arrêt vient de l'utilisateur
   const lastPosRef = useRef(state.startAt || 0);
   const ignorePauseUntil = useRef(0);    // ignore les « pause » provoquées par nos propres chargements/seek
@@ -166,6 +170,8 @@ export function PlayerProvider({ children }) {
   const watchdog = useRef(0);
   const silentRef = useRef(null);
   const actionsRef = useRef({});
+  const handlers = useRef({});           // dernières versions des callbacks, pour le lecteur local
+  const localNonce = useRef(-1);         // dernière demande déjà confiée au lecteur local
   const listenRef = useRef({ track: null, secs: 0, done: false }); // écoute en cours (historique)
 
   const track = state.pos >= 0 ? state.queue[state.order[state.pos]] || null : null;
@@ -173,6 +179,18 @@ export function PlayerProvider({ children }) {
   // Dernières valeurs, lisibles depuis les callbacks du lecteur sans les recréer.
   const live = useRef({});
   live.current = { state, track, settings, playing, interrupted, toast, volume, recordListen };
+
+  /** Lecteur du titre en cours : fichier local ou YouTube (même interface). */
+  const engine = () => (isLocalId(live.current.track?.id) ? localRef.current : ytRef.current);
+  if (!localRef.current) {
+    const mine = (fn) => (x) => { if (isLocalId(live.current.track?.id)) fn(x); };
+    localRef.current = createLocalPlayer({
+      onState: mine((s) => handlers.current.state(s)),
+      onError: mine((e) => handlers.current.error(e)),
+      onPlaying: mine(() => handlers.current.declare()),
+    });
+    localRef.current.setVolume(volume);
+  }
 
   /** Clôt l'écoute précédente : zappée entre 3 et 30 s → comptée « en moins » pour les goûts. */
   function finalizeListen() {
@@ -209,15 +227,16 @@ export function PlayerProvider({ children }) {
               e.target.setVolume(live.current.volume);
               setReady(true);
             },
-            onStateChange: (e) => onYTState(e.data),
-            onError: (e) => onYTError(e.data),
+            // Un fichier local est en cours : les événements de l'iframe ne nous concernent plus.
+            onStateChange: (e) => { if (!isLocalId(live.current.track?.id)) onYTState(e.data); },
+            onError: (e) => { if (!isLocalId(live.current.track?.id)) onYTError(e.data); },
           },
         });
       })
       .catch((err) => {
         if (cancelled) return;
         setApiError(err.message);
-        live.current.toast(err.message);
+        if (navigator.onLine !== false) live.current.toast(err.message); // hors ligne : normal
       });
     return () => { cancelled = true; };
   }, [attempt]);
@@ -239,7 +258,7 @@ export function PlayerProvider({ children }) {
       // Pause que l'utilisateur n'a pas demandée (écran verrouillé, appli passée en fond,
       // iframe suspendue…) : on mémorise la position pour proposer la reprise.
       if (!userPausedRef.current && Date.now() > ignorePauseUntil.current) {
-        const at = ytRef.current?.getCurrentTime?.() || lastPosRef.current;
+        const at = engine()?.getCurrentTime?.() || lastPosRef.current;
         setInterrupted({ at: Math.max(at, lastPosRef.current) });
       }
     } else if (code === 0) {
@@ -266,8 +285,17 @@ export function PlayerProvider({ children }) {
 
   /* ---- 2. Chargement du titre courant à chaque nouvelle demande de lecture ---- */
   useEffect(() => {
-    const yt = ytRef.current;
-    if (!ready || !yt || !track) return;
+    if (!track) return;
+    const local = isLocalId(track.id);
+    if (local) {
+      if (localNonce.current === state.nonce) return; // YouTube vient d'être prêt : ne pas recharger
+      localNonce.current = state.nonce;
+      try { ytRef.current?.pauseVideo?.(); } catch { /* pas prêt */ }
+    } else {
+      localRef.current.release();
+      if (!ready || !ytRef.current) return;
+    }
+    const yt = engine();
     finalizeListen();
 
     // Titre recommandé sans vidéo : on cherche la vidéo YouTube, puis on relance cet effet.
@@ -321,10 +349,9 @@ export function PlayerProvider({ children }) {
 
   /* ---- 3. Horloge : position / durée (500 ms) + persistance de la position ---- */
   useEffect(() => {
-    if (!ready) return undefined;
     let n = 0;
     const id = setInterval(() => {
-      const yt = ytRef.current;
+      const yt = engine();
       if (!yt || typeof yt.getCurrentTime !== 'function') return;
       const cur = yt.getCurrentTime() || 0;
       const dur = yt.getDuration() || 0;
@@ -345,7 +372,7 @@ export function PlayerProvider({ children }) {
       }
     }, 500);
     return () => clearInterval(id);
-  }, [ready]);
+  }, []);
 
   /* ---- 4. Persistance de la file d'attente ---- */
   useEffect(() => {
@@ -360,27 +387,37 @@ export function PlayerProvider({ children }) {
     if (!track?.id) return;
     const s = live.current.state;
     let p = s.pos;
+    const keep = [track.id];
     for (let k = 0; k < 2; k++) {
       const n = nextPos({ ...s, pos: p }, false);
       if (n == null || n === s.pos) break;
       const index = s.order[n];
       const t = s.queue[index];
-      if (t && !t.id) {
+      if (isLocalId(t?.id)) {
+        keep.push(t.id);
+        getFileUrl(t.id).catch(() => {}); // prêt d'avance : enchaînement possible écran éteint
+      } else if (t && !t.id) {
         resolveTrack(t, { apiKey: live.current.settings.apiKey })
           .then((r) => dispatch({ type: 'RESOLVE', index, track: r, load: false }))
           .catch(() => {});
       }
       p = n;
     }
+    trimUrls(keep);
   }, [track?.id, state.queue, state.order]);
 
   /* ---- 5. Media Session ---- */
-  useEffect(() => { if (track?.id) setMediaMetadata(track); }, [track?.id]);
   useEffect(() => { setMediaPlaybackState(playing); }, [playing]);
   // iOS ignore les boutons déclarés avant qu'un média de la page ne joue, et affiche alors ±10 s
   // (écran verrouillé, CarPlay). On les redéclare donc à chaque début de lecture : voir § 6.
   const declareMediaControls = useCallback(() => {
-    if (live.current.track?.id) setMediaMetadata(live.current.track);
+    const t = live.current.track;
+    if (isLocalId(t?.id)) {
+      setMediaMetadata(t, { local: true });
+      getCoverUrl(t.id).then((cover) => {
+        if (cover && live.current.track?.id === t.id) setMediaMetadata(t, { local: true, cover });
+      });
+    } else if (t?.id) setMediaMetadata(t);
     registerMediaHandlers({
       play: () => actionsRef.current.play(),
       pause: () => actionsRef.current.pause(),
@@ -390,6 +427,7 @@ export function PlayerProvider({ children }) {
       seekBy: (d) => actionsRef.current.seekBy(d),
     });
   }, []);
+  handlers.current = { state: onYTState, error: onYTError, declare: declareMediaControls };
   useEffect(() => { declareMediaControls(); }, [playing, track?.id, declareMediaControls]);
 
   /* ---- 6. Audio silencieux : aide à garder la lecture / les contrôles en arrière-plan ---- */
@@ -401,9 +439,10 @@ export function PlayerProvider({ children }) {
       silentRef.current.addEventListener('playing', declareMediaControls);
     }
     const a = silentRef.current;
-    if (playing && settings.keepAlive) a.play().catch(() => {});
+    // Inutile pour un fichier local : c'est déjà un vrai son de la page.
+    if (playing && settings.keepAlive && !isLocalId(track?.id)) a.play().catch(() => {});
     else a.pause();
-  }, [playing, settings.keepAlive]);
+  }, [playing, settings.keepAlive, track?.id]);
 
   /* ---- 7. Retour au premier plan : reprise automatique là où ça s'est arrêté ---- */
   useEffect(() => {
@@ -414,8 +453,10 @@ export function PlayerProvider({ children }) {
       // petit délai : l'événement « pause » de l'iframe arrive parfois juste après le retour
       timer = setTimeout(() => {
         const L = live.current;
+        // Fichier local : il joue écran éteint, une coupure est voulue (écouteurs débranchés, appel).
         // Mode PiP : reprendre rouvrirait le plein écran tout seul, on laisse le bandeau « Reprendre ».
-        if (L.interrupted && !L.playing && L.settings.autoResume && !L.settings.pipMode && L.track) actionsRef.current.resume();
+        if (L.interrupted && !L.playing && L.settings.autoResume && !L.settings.pipMode && L.track
+          && !isLocalId(L.track.id)) actionsRef.current.resume();
       }, 500);
     };
     document.addEventListener('visibilitychange', check);
@@ -432,7 +473,7 @@ export function PlayerProvider({ children }) {
   /* ------------------------------------------------------------------ Actions */
 
   const play = useCallback(() => {
-    const yt = ytRef.current;
+    const yt = engine();
     const { track: t } = live.current;
     if (!yt || !t?.id) return;
     userPausedRef.current = false;
@@ -444,12 +485,12 @@ export function PlayerProvider({ children }) {
 
   const pause = useCallback(() => {
     userPausedRef.current = true;
-    try { ytRef.current?.pauseVideo(); } catch { /* ignore */ }
+    try { engine()?.pauseVideo(); } catch { /* ignore */ }
   }, []);
 
   /** Reprend à la position mémorisée ; si l'iframe est « morte », recharge la vidéo. */
   const resume = useCallback(() => {
-    const yt = ytRef.current;
+    const yt = engine();
     const { track: t, interrupted: intr } = live.current;
     if (!yt || !t?.id) return;
     const at = Math.max(intr?.at || 0, lastPosRef.current);
@@ -477,7 +518,7 @@ export function PlayerProvider({ children }) {
   }, [pause, play, resume]);
 
   const seek = useCallback((t) => {
-    const yt = ytRef.current;
+    const yt = engine();
     if (!yt) return;
     const dur = yt.getDuration?.() || Infinity;
     const to = clamp(t, 0, dur);
@@ -517,6 +558,7 @@ export function PlayerProvider({ children }) {
   const setVolume = useCallback((v) => {
     const vol = clamp(Math.round(v), 0, 100);
     try {
+      localRef.current?.setVolume(vol);
       ytRef.current?.setVolume(vol);
       if (vol > 0) ytRef.current?.unMute();
     } catch { /* ignore */ }

@@ -106,7 +106,7 @@ const run = limiter(4);
 
 const inflight = new Map(); // requêtes identiques simultanées : une seule part sur le réseau
 
-function cached(k, fn) {
+export function cached(k, fn) {
   const hit = cacheGet(k);
   if (hit !== undefined) return Promise.resolve(hit);
   if (inflight.has(k)) return inflight.get(k);
@@ -198,10 +198,11 @@ export function jsonp(url, { signal, timeout = 9000 } = {}) {
   });
 }
 
-const dzTrack = (t) => mk(t.title_short || t.title, t.artist?.name, {
+const dzTrack = (t, img = '') => mk(t.title_short || t.title, t.artist?.name, {
   duration: Number(t.duration) || 0,
-  img: t.album?.cover_medium || t.artist?.picture_medium || '',
+  img: t.album?.cover_medium || img || t.artist?.picture_medium || '',
 });
+const dzTracks = (d, img) => arr(d.data).filter((t) => t?.title && t.artist?.name).map((t) => dzTrack(t, img));
 
 async function dzArtist(name, signal) {
   return cached(`dz:artist:${norm(name)}`, async () => {
@@ -223,14 +224,14 @@ const DZ = {
     const a = await dzArtist(name, signal);
     if (!a) return [];
     const d = await run(() => jsonp(`${DEEZER}/artist/${a.id}/top?limit=${limit}`, { signal }));
-    return arr(d.data).map(dzTrack);
+    return dzTracks(d);
   },
   /** Pas de « titres similaires » chez Deezer : on prend la radio de l'artiste (lui + artistes proches). */
   async similarTracks(t, { signal, limit }) {
     const a = await dzArtist(primaryArtist(t.artist), signal);
     if (!a) return [];
     const d = await run(() => jsonp(`${DEEZER}/artist/${a.id}/radio?limit=${limit}`, { signal }));
-    const list = arr(d.data).map(dzTrack).filter((x) => norm(x.title) !== norm(t.title));
+    const list = dzTracks(d).filter((x) => norm(x.title) !== norm(t.title));
     return list.map((x, i) => ({ ...x, match: 1 - i / (list.length + 1) }));
   },
   async artistImage(name, { signal }) {
@@ -238,6 +239,53 @@ const DZ = {
     return a?.img || '';
   },
 };
+
+/* --------------------------------------------- Catalogue Deezer (recherche détaillée, thèmes) */
+
+const dz = (path) => run(() => jsonp(`${DEEZER}${path}`));
+const enc = encodeURIComponent;
+
+const dzAlbum = (a, artist = '') => ({
+  id: a.id, title: a.title, artist: a.artist?.name || artist, img: a.cover_medium || '',
+  count: Number(a.nb_tracks) || 0, year: String(a.release_date || '').slice(0, 4),
+});
+
+export const searchArtists = (q, { limit = 25 } = {}) => cached(`dz:s:artist:${norm(q)}:${limit}`, async () => {
+  const d = await dz(`/search/artist?q=${enc(q)}&limit=${limit}`);
+  return arr(d.data).map((a) => ({ id: a.id, name: a.name, img: a.picture_medium || '', fans: Number(a.nb_fan) || 0 }));
+});
+
+export const searchAlbums = (q, { limit = 25 } = {}) => cached(`dz:s:album:${norm(q)}:${limit}`, async () => {
+  const d = await dz(`/search/album?q=${enc(q)}&limit=${limit}`);
+  return arr(d.data).map((a) => dzAlbum(a));
+});
+
+export const searchPlaylists = (q, { limit = 25 } = {}) => cached(`dz:s:playlist:${norm(q)}:${limit}`, async () => {
+  const d = await dz(`/search/playlist?q=${enc(q)}&limit=${limit}`);
+  return arr(d.data).map((p) => ({
+    id: p.id, title: p.title, creator: p.user?.name || '', img: p.picture_medium || '', count: Number(p.nb_tracks) || 0,
+  }));
+});
+
+export const albumTracks = (album) => cached(`dz:album:${album.id}`, async () => (
+  dzTracks(await dz(`/album/${album.id}/tracks?limit=100`), album.img)));
+
+/** `tag` : change la clé de cache (ex. semaine du classement). */
+export const playlistTracks = (id, { limit = 100, tag = '' } = {}) => cached(`dz:playlist:${id}:${limit}:${tag}`, async () => (
+  dzTracks(await dz(`/playlist/${id}/tracks?limit=${limit}`))));
+
+export const chartTracks = ({ limit = 50, tag = '' } = {}) => cached(`dz:chart:${limit}:${tag}`, async () => (
+  dzTracks(await dz(`/chart/0/tracks?limit=${limit}`))));
+
+/** Albums d'un artiste, du plus récent au plus ancien (sans les singles). */
+export const artistAlbums = (name, { limit = 60 } = {}) => cached(`dz:albums:${norm(name)}`, async () => {
+  const a = await dzArtist(name);
+  if (!a) return [];
+  const d = await dz(`/artist/${a.id}/albums?limit=${limit}`);
+  return arr(d.data).filter((x) => x.record_type !== 'single')
+    .sort((x, y) => String(y.release_date).localeCompare(String(x.release_date)))
+    .map((x) => dzAlbum(x, a.name));
+});
 
 /* ------------------------------------------------------------------------ Entrée */
 

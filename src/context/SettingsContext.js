@@ -13,6 +13,7 @@ const DEFAULTS = {
   pipMode: false,      // la lecture ouvre directement le plein écran natif (iPhone), pour passer en PiP
   lastfmKey: '',       // clé API Last.fm (facultative) : meilleures recommandations
   history: true,       // enregistrer l'historique d'écoute (sert au Flow et à Découvrir)
+  themePick: {},       // playlist Deezer choisie pour chaque moment / décennie (« Autre sélection »)
   autoFlow: true,      // préparer le Flow de la semaine automatiquement le lundi
 };
 

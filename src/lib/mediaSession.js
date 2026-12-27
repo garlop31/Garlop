@@ -6,7 +6,7 @@ import { thumbUrl } from './utils.js';
  */
 const supported = typeof navigator !== 'undefined' && 'mediaSession' in navigator;
 
-export function setMediaMetadata(track) {
+export function setMediaMetadata(track, { local = false, cover = '' } = {}) {
   if (!supported) return;
   try {
     if (!track) {
@@ -16,10 +16,11 @@ export function setMediaMetadata(track) {
     navigator.mediaSession.metadata = new MediaMetadata({
       // « ♪ » : repère de diagnostic. Visible sur CarPlay = le système lit la session d'Onde ;
       // absent = il lit celle du lecteur YouTube (iframe), hors de notre contrôle.
-      title: `♪ ${track.title}`,
+      // (Inutile pour un fichier local : c'est forcément la session d'Onde.)
+      title: local ? track.title : `♪ ${track.title}`,
       artist: track.artist,
       album: 'Onde',
-      artwork: [
+      artwork: local ? (cover ? [{ src: cover, sizes: '512x512' }] : []) : [
         { src: thumbUrl(track.id, 'mqdefault'), sizes: '320x180', type: 'image/jpeg' },
         { src: thumbUrl(track.id, 'hqdefault'), sizes: '480x360', type: 'image/jpeg' },
       ],

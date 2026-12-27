@@ -48,6 +48,18 @@ Sources des recommandations (`src/lib/music.js`), mises en cache 7 jours :
 
 Les recommandations arrivent sous forme « artiste + titre ». La vidéo YouTube est cherchée **au moment de la lecture** (`src/lib/resolve.js`), d'abord par les sources gratuites (la clé YouTube ne sert qu'en dernier recours), puis mémorisée. Les deux titres suivants de la file sont préparés à l'avance pour éviter les blancs. La logique de goûts, de Flow et de radio est dans `src/lib/taste.js` (fonctions pures).
 
+## Playlists automatiques, moments et décennies
+
+- **Coups de cœur**, **Tous mes titres** (cœurs + playlists, sans doublon) et **Mon Top 15** : calculés sur l'appareil (`src/lib/autoPlaylists.js`).
+- **Top 50 de la semaine**, **moments** et **décennies** (`src/lib/themes.js`) : playlists publiques Deezer trouvées par recherche puis notées (éditeurs Deezer préférés). « Autre sélection » passe à la suivante ; le choix est gardé dans `settings.themePick`. « Trajet domicile-travail » est composé avec les goûts de l'utilisateur.
+- **Recherche** : Chansons (YouTube), Artistes, Albums et Playlists (Deezer).
+
+## Mes fichiers (hors ligne)
+
+Playlists › Mes fichiers › Importer : MP3, M4A, etc. Les fichiers sont copiés dans IndexedDB (`src/lib/files.js`) et lus par un vrai `<audio>` (`src/lib/localPlayer.js`), sans YouTube ni réseau. Les anciens achats iTunes protégés (`.m4p`) sont refusés. Les fichiers ne sont pas dans la sauvegarde : l'identifiant dépend du contenu, donc réimporter le même fichier rétablit les playlists.
+
+La musique de YouTube n'est jamais téléchargée : ses conditions l'interdisent.
+
 ## Architecture
 
 ```
@@ -55,6 +67,7 @@ index.html · manifest.json · sw.js · icons/ · css/styles.css
 src/
   main.js, App.js, config.js
   lib/         html (htm) · search · youtubeApi · mediaSession · silence · storage · utils
+               autoPlaylists · themes · audioTags · files · localPlayer (fichiers hors ligne)
                music (Last.fm/Deezer) · resolve (titre → vidéo) · taste (goûts, Flow, radio)
   context/     Settings · Toast · UI · Playlists · History · Player (moteur de lecture) · Discover
   hooks/       useDebounce · useWakeLock
@@ -67,7 +80,7 @@ Le **lecteur est unique** : l'élément hôte de l'iframe (`.dock__video`) n'est
 ## Lecture en arrière-plan : ce qui est fait, et les limites
 
 Mis en œuvre :
-- **Media Session** : titre, artiste, pochette, lecture/pause, précédent/suivant, ±10 s et barre de position sur l'écran de verrouillage.
+- **Media Session** : titre, artiste, pochette, lecture/pause, précédent/suivant et barre de position sur l'écran de verrouillage.
 - **Audio de maintien** : un `<audio>` silencieux en boucle (désactivable dans Réglages) aide les navigateurs à garder la session média active.
 - **Reprise** : la position est sauvegardée. Si la lecture est coupée sans action de l'utilisateur, un bandeau « Reprendre » apparaît ; au retour dans l'app, la reprise est automatique (option). Au redémarrage, la dernière file et la dernière position sont restaurées sans lancer le son.
 - **Wake Lock** : écran allumé tant que la vidéo plein écran est affichée et en lecture (option).

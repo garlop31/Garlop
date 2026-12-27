@@ -116,7 +116,7 @@ export function DataSection() {
 
       <p class="hint">
         L’import <strong>ajoute</strong> les playlists et l’historique de la sauvegarde sans rien supprimer
-        (une playlist identique est mise à jour). Pour éviter les pertes : DuckDuckGo → menu « … » → « Protéger le site » ;
+        (une playlist identique est mise à jour). Tes fichiers audio n’y sont pas : garde les originaux. Pour éviter les pertes : DuckDuckGo → menu « … » → « Protéger le site » ;
         Safari → ajoute Onde à l’écran d’accueil et ouvre-la depuis l’icône.
       </p>
     </section>

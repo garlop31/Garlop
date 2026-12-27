@@ -8,7 +8,7 @@
  *
  * Penser à incrémenter VERSION à chaque déploiement pour renouveler le cache.
  */
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL_CACHE = `onde-shell-${VERSION}`;
 const RUNTIME_CACHE = `onde-runtime-${VERSION}`;
 
@@ -34,6 +34,11 @@ const SHELL_FILES = [
   './src/lib/music.js',
   './src/lib/resolve.js',
   './src/lib/taste.js',
+  './src/lib/autoPlaylists.js',
+  './src/lib/themes.js',
+  './src/lib/audioTags.js',
+  './src/lib/files.js',
+  './src/lib/localPlayer.js',
   './src/lib/youtubeApi.js',
   './src/lib/mediaSession.js',
   './src/lib/silence.js',
@@ -46,7 +51,9 @@ const SHELL_FILES = [
   './src/context/PlayerContext.js',
   './src/context/HistoryContext.js',
   './src/context/DiscoverContext.js',
+  './src/context/LibraryContext.js',
   './src/components/Icons.js',
+  './src/components/Music.js',
   './src/components/Sheet.js',
   './src/components/Dialogs.js',
   './src/components/SearchBar.js',
