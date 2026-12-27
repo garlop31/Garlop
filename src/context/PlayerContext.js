@@ -191,9 +191,11 @@ export function PlayerProvider({ children }) {
         hostRef.current.appendChild(mount);
         // Mode « contrôles YouTube natifs » (réglage, lu au démarrage) : affiche le bouton plein
         // écran de YouTube. Sur iPhone, le plein écran natif permet l'image dans l'image (PiP).
-        const native = !!live.current.settings.nativeControls;
+        // « Mode PiP » : playsinline 0 → l'iPhone ouvre la vidéo en plein écran natif dès la lecture.
+        const pip = !!live.current.settings.pipMode;
+        const native = pip || !!live.current.settings.nativeControls;
         const playerVars = {
-          playsinline: 1, controls: native ? 1 : 0, rel: 0, modestbranding: 1,
+          playsinline: pip ? 0 : 1, controls: native ? 1 : 0, rel: 0, modestbranding: 1,
           iv_load_policy: 3, disablekb: native ? 0 : 1, fs: native ? 1 : 0,
         };
         if (location.protocol.startsWith('http')) playerVars.origin = location.origin;
@@ -375,7 +377,10 @@ export function PlayerProvider({ children }) {
   /* ---- 5. Media Session ---- */
   useEffect(() => { if (track?.id) setMediaMetadata(track); }, [track?.id]);
   useEffect(() => { setMediaPlaybackState(playing); }, [playing]);
-  useEffect(() => {
+  // iOS ignore les boutons déclarés avant qu'un média de la page ne joue, et affiche alors ±10 s
+  // (écran verrouillé, CarPlay). On les redéclare donc à chaque début de lecture : voir § 6.
+  const declareMediaControls = useCallback(() => {
+    if (live.current.track?.id) setMediaMetadata(live.current.track);
     registerMediaHandlers({
       play: () => actionsRef.current.play(),
       pause: () => actionsRef.current.pause(),
@@ -385,10 +390,16 @@ export function PlayerProvider({ children }) {
       seekBy: (d) => actionsRef.current.seekBy(d),
     });
   }, []);
+  useEffect(() => { declareMediaControls(); }, [playing, track?.id, declareMediaControls]);
 
   /* ---- 6. Audio silencieux : aide à garder la lecture / les contrôles en arrière-plan ---- */
   useEffect(() => {
-    if (!silentRef.current) silentRef.current = createSilentAudio();
+    if (!silentRef.current) {
+      silentRef.current = createSilentAudio();
+      // Seul média de NOTRE page (la vidéo est dans l'iframe) : c'est quand il démarre que la
+      // Media Session d'Onde devient active.
+      silentRef.current.addEventListener('playing', declareMediaControls);
+    }
     const a = silentRef.current;
     if (playing && settings.keepAlive) a.play().catch(() => {});
     else a.pause();
@@ -403,7 +414,8 @@ export function PlayerProvider({ children }) {
       // petit délai : l'événement « pause » de l'iframe arrive parfois juste après le retour
       timer = setTimeout(() => {
         const L = live.current;
-        if (L.interrupted && !L.playing && L.settings.autoResume && L.track) actionsRef.current.resume();
+        // Mode PiP : reprendre rouvrirait le plein écran tout seul, on laisse le bandeau « Reprendre ».
+        if (L.interrupted && !L.playing && L.settings.autoResume && !L.settings.pipMode && L.track) actionsRef.current.resume();
       }, 500);
     };
     document.addEventListener('visibilitychange', check);

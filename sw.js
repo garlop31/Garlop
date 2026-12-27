@@ -8,7 +8,7 @@
  *
  * Penser à incrémenter VERSION à chaque déploiement pour renouveler le cache.
  */
-const VERSION = 'v4';
+const VERSION = 'v5';
 const SHELL_CACHE = `onde-shell-${VERSION}`;
 const RUNTIME_CACHE = `onde-runtime-${VERSION}`;
 

@@ -14,7 +14,9 @@ export function setMediaMetadata(track) {
       return;
     }
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: track.title,
+      // « ♪ » : repère de diagnostic. Visible sur CarPlay = le système lit la session d'Onde ;
+      // absent = il lit celle du lecteur YouTube (iframe), hors de notre contrôle.
+      title: `♪ ${track.title}`,
       artist: track.artist,
       album: 'Onde',
       artwork: [
