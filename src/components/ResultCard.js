@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { html } from '../lib/html.js';
+import { getCoverUrl, isLocalId } from '../lib/files.js';
 import { duckLink, formatTime, thumbUrl } from '../lib/utils.js';
 import { usePlayer } from '../context/PlayerContext.js';
 import { useUI } from '../context/UIContext.js';
@@ -9,6 +11,28 @@ export function Equalizer({ active }) {
   return html`<span class="eq ${active ? 'eq--on' : ''}" aria-hidden="true"><i></i><i></i><i></i></span>`;
 }
 
+/** Pochette contenue dans un fichier de l'utilisateur, ou une note de musique. */
+export function LocalCover({ id }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    let off = false;
+    setUrl('');
+    getCoverUrl(id).then((u) => { if (!off) setUrl(u); });
+    return () => { off = true; };
+  }, [id]);
+  return url
+    ? html`<img src=${url} alt="" />`
+    : html`<span class="thumb__ph" aria-hidden="true"><${Icon} name="music" size=${22} /></span>`;
+}
+
+/** Image d'un titre : fichier local, vidéo YouTube, pochette Deezer ou initiale de l'artiste. */
+export function Artwork({ track }) {
+  if (isLocalId(track.id)) return html`<${LocalCover} id=${track.id} />`;
+  if (track.id) return html`<img src=${thumbUrl(track.id)} alt="" loading="lazy" width="320" height="180" />`;
+  if (track.img) return html`<img class="thumb__cover" src=${track.img} alt="" loading="lazy" referrerpolicy="no-referrer" />`;
+  return html`<span class="thumb__ph" aria-hidden="true">${(track.artist || '?').trim().charAt(0).toUpperCase()}</span>`;
+}
+
 /**
  * Miniature + badge de durée (réutilisée par les résultats, les playlists et Découvrir).
  * Titre recommandé pas encore associé à une vidéo : pochette (Deezer) ou initiale de l'artiste.
@@ -16,11 +40,7 @@ export function Equalizer({ active }) {
 export function Thumb({ track, current, playing }) {
   return html`
     <span class="thumb">
-      ${track.id
-        ? html`<img src=${thumbUrl(track.id)} alt="" loading="lazy" width="320" height="180" />`
-        : track.img
-          ? html`<img class="thumb__cover" src=${track.img} alt="" loading="lazy" referrerpolicy="no-referrer" />`
-          : html`<span class="thumb__ph" aria-hidden="true">${(track.artist || '?').trim().charAt(0).toUpperCase()}</span>`}
+      <${Artwork} track=${track} />
       ${track.duration ? html`<span class="badge">${formatTime(track.duration)}</span>` : null}
       ${current ? html`<span class="thumb__now"><${Equalizer} active=${playing} /></span>` : null}
     </span>

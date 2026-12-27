@@ -218,7 +218,7 @@ export async function discoverArtists(profile, api, { seeds = 6, limit = 12 } = 
  * Flow de la semaine : ~60 % de titres proches de tes goûts, ~30 % de découvertes,
  * ~10 % de titres que tu aimes déjà. `previous` : clés du Flow précédent (moins de répétitions).
  */
-export async function buildFlow(profile, api, { size = FLOW_SIZE, previous = [], onProgress } = {}) {
+export async function buildFlow(profile, api, { size = FLOW_SIZE, previous = [], mix = FLOW_MIX, onProgress } = {}) {
   if (!profile.ready) return [];
   const seeds = profile.artists.slice(0, 8);
   const maxW = seeds[0].weight;
@@ -243,8 +243,8 @@ export async function buildFlow(profile, api, { size = FLOW_SIZE, previous = [],
   const known = profile.favorites.map((t, r) => ({ ...t, score: 1 - r / (profile.favorites.length + 1) }));
   const sel = selector(profile, { previous: new Set(previous) });
   const want = {
-    known: Math.round(size * FLOW_MIX.known),
-    disco: Math.round(size * FLOW_MIX.disco),
+    known: Math.round(size * mix.known),
+    disco: Math.round(size * mix.disco),
   };
   want.close = size - want.known - want.disco;
 
@@ -258,7 +258,7 @@ export async function buildFlow(profile, api, { size = FLOW_SIZE, previous = [],
   sel.pick([...close, ...disco], missing(), 'close', { cap: 3 });
   sel.pick(known, missing(), 'known', { excludeKnown: false, cap: 2 });
 
-  return arrange(sel.out);
+  return arrange(sel.out, mix);
 }
 
 /**

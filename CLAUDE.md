@@ -21,6 +21,13 @@ Le site GitHub Pages est servi depuis la racine de `main` : https://garlop31.git
   ou Last.fm (clé saisie dans l'app) ; vidéo YouTube trouvée au moment de la lecture (sources gratuites d'abord).
 - Proposé mais pas demandé : une tâche planifiée Claude qui générerait un Flow chaque semaine.
 
+## Onde : playlists automatiques, thèmes, fichiers hors ligne (fait)
+- `src/lib/{autoPlaylists,themes,audioTags,files,localPlayer}.js`, `src/context/LibraryContext.js`, `src/components/Music.js`.
+- `PlayerContext` pilote YouTube ou le lecteur local via `engine()` (même interface). Identifiants locaux : `local:…`.
+- Fichiers audio : exception assumée à la double copie (trop lourds) ; l'original reste chez l'utilisateur.
+- Pas de téléchargement depuis YouTube (conditions d'utilisation).
+- CarPlay : « ♪ » devant le titre = repère de diagnostic, à retirer quand le problème des boutons sera résolu.
+
 ## Règles à respecter
 - Données utilisateur : toujours en double copie (localStorage + IndexedDB) côté web, avec export/import de
   sauvegarde. L'utilisateur ouvre les PWA dans DuckDuckGo (site « protégé »), sur iPhone.

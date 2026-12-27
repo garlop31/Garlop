@@ -56,6 +56,9 @@ export function DiscoverProvider({ children }) {
     if (flow) saveJSON(KEYS.flow, flow);
   }, [flow]);
 
+  /** Faux pour un titre refusé (« moins comme ça ») ou un artiste masqué. */
+  const allowed = useCallback((t) => filterAllowed([t], profile).length > 0, [profile]);
+
   const generateFlow = useCallback(async ({ silent = false } = {}) => {
     if (building.current) return false;
     const L = live.current;
@@ -150,24 +153,30 @@ export function DiscoverProvider({ children }) {
     }
   }, [openPicker, resolve, toast]);
 
-  const saveFlowAsPlaylist = useCallback(async () => {
-    const list = flowTracks;
+  /** Enregistre une liste de titres recommandés en playlist (cherche les vidéos manquantes). */
+  const savePlaylist = useCallback(async (name, list) => {
     if (!list.length || saving) return;
     setSaving({ done: 0, total: list.length });
     try {
-      const found = await resolveMany(list, {
+      const found = await resolveMany(list.map(withCachedId), {
         apiKey: live.current.settings.apiKey,
         onProgress: (done, total) => setSaving({ done, total }),
       });
       if (!found.length) { toast('Aucune vidéo trouvée : réessaie plus tard.'); return; }
-      const name = `Flow du ${frDate(flow?.createdAt || Date.now())}`;
-      createPlaylist(name, found);
+      // Deux titres peuvent mener à la même vidéo : une playlist ne la contient qu'une fois.
+      const unique = [...new Map(found.map((t) => [t.id, t])).values()];
+      createPlaylist(name.slice(0, 60), unique);
       const lost = list.length - found.length;
-      toast(`Playlist « ${name} » créée (${found.length} titres${lost ? `, ${lost} introuvable${lost > 1 ? 's' : ''}` : ''})`);
+      toast(`Playlist « ${name} » créée (${unique.length} titres${lost ? `, ${lost} introuvable${lost > 1 ? 's' : ''}` : ''})`);
     } finally {
       setSaving(null);
     }
-  }, [flowTracks, flow, saving, createPlaylist, toast]);
+  }, [saving, createPlaylist, toast]);
+
+  const saveFlowAsPlaylist = useCallback(
+    () => savePlaylist(`Flow du ${frDate(flow?.createdAt || Date.now())}`, flowTracks),
+    [savePlaylist, flow, flowTracks],
+  );
 
   /** « Moins comme ça » : retiré des recommandations ; passe au suivant si c'est le titre en cours. */
   const dislikeTrack = useCallback((t) => {
@@ -188,9 +197,9 @@ export function DiscoverProvider({ children }) {
   }, [H, toast]);
 
   const value = useMemo(() => ({
-    profile, api, flow, flowTracks, flowStatus, generateFlow, saving, saveFlowAsPlaylist,
+    profile, api, allowed, flow, flowTracks, flowStatus, generateFlow, saving, savePlaylist, saveFlowAsPlaylist,
     resolve, playList, startRadio, addToPlaylist, dislikeTrack, likeTrack, importFlow,
-  }), [profile, api, flow, flowTracks, flowStatus, generateFlow, saving, saveFlowAsPlaylist,
+  }), [profile, api, allowed, flow, flowTracks, flowStatus, generateFlow, saving, savePlaylist, saveFlowAsPlaylist,
     resolve, playList, startRadio, addToPlaylist, dislikeTrack, likeTrack, importFlow]);
 
   return html`<${Ctx.Provider} value=${value}>${children}<//>`;

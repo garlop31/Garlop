@@ -7,7 +7,9 @@ import { useUI } from '../context/UIContext.js';
 import { useHistory } from '../context/HistoryContext.js';
 import { useDiscover } from '../context/DiscoverContext.js';
 import { useWakeLock } from '../hooks/useWakeLock.js';
+import { isLocalId } from '../lib/files.js';
 import { Icon } from './Icons.js';
+import { LocalCover } from './ResultCard.js';
 
 /** Curseur (position / volume). onInput suit le doigt, onCommit n'est appelé qu'au relâchement. */
 function Slider({ value, max, step = 1, onInput, onCommit, label, disabled }) {
@@ -43,7 +45,7 @@ function Slider({ value, max, step = 1, onInput, onCommit, label, disabled }) {
 /**
  * Mini-lecteur ancré en bas de l'écran, extensible en lecteur plein écran.
  *
- * IMPORTANT : l'élément `.dock__video` (hôte de l'iframe YouTube) n'est jamais déplacé ni
+ * IMPORTANT : l'hôte de l'iframe YouTube (`hostRef`, dans `.dock__video`) n'est jamais déplacé ni
  * recréé dans le DOM. Seule la classe CSS `dock--open` change sa taille et sa position,
  * donc la lecture ne se coupe pas quand on déplie ou replie le lecteur.
  */
@@ -58,6 +60,8 @@ export function Dock() {
   const [seekVal, setSeekVal] = useState(null);
   const { track, playing, buffering, interrupted } = P;
   const hasTrack = !!track;
+  const local = isLocalId(track?.id);     // fichier de l'utilisateur : pas besoin de YouTube
+  const apiError = local ? null : P.apiError;
   const liked = isLiked(track);
   const heartLabel = liked ? 'Retirer des coups de cœur' : 'J’aime (ajouter aux coups de cœur)';
 
@@ -111,12 +115,15 @@ export function Dock() {
       <div class="dock__progress" aria-hidden="true"><i style=${{ width: `${pct}%` }}></i></div>
 
       <div class="dock__row">
-        <div class="dock__video" ref=${P.hostRef}></div>
+        <div class="dock__video">
+          <div ref=${P.hostRef}></div>
+          ${local ? html`<div class="dock__cover"><${LocalCover} id=${track.id} /></div>` : null}
+        </div>
 
         <button class="dock__meta" onClick=${() => setOpen((o) => !o)} aria-label=${open ? 'Réduire le lecteur' : 'Agrandir le lecteur'}>
           <strong class="dock__title">${track?.title || ''}</strong>
           <span class="dock__artist">
-            ${P.apiError ? 'Lecteur YouTube indisponible' : track?.artist || ''}
+            ${apiError ? 'Lecteur YouTube indisponible' : track?.artist || ''}
           </span>
         </button>
 
@@ -129,9 +136,9 @@ export function Dock() {
         </div>
       </div>
 
-      ${P.apiError
+      ${apiError
         ? html`<div class="dock__alert dock__alert--static" role="alert">
-            <span>${P.apiError}</span>
+            <span>${apiError}</span>
             <button class="btn btn--sm" onClick=${P.retryPlayer}>Réessayer</button>
           </div>`
         : null}
@@ -177,7 +184,7 @@ export function Dock() {
           <button class="btn btn--ghost btn--sm" onClick=${() => track && D.dislikeTrack(track)}>
             <${Icon} name="thumbs-down" size=${18} /> Moins comme ça
           </button>
-          ${track?.id
+          ${track?.id && !local
             ? html`<a class="btn btn--ghost btn--sm" href=${duckLink(track.id)} target="_blank" rel="noopener noreferrer">
                 <${Icon} name="external" size=${18} /> Voir la page
               </a>`

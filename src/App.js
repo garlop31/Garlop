@@ -7,6 +7,7 @@ import { PlaylistsProvider } from './context/PlaylistsContext.js';
 import { PlayerProvider } from './context/PlayerContext.js';
 import { HistoryProvider } from './context/HistoryContext.js';
 import { DiscoverProvider } from './context/DiscoverContext.js';
+import { LibraryProvider } from './context/LibraryContext.js';
 import { SearchPage } from './pages/SearchPage.js';
 import { PlaylistsPage } from './pages/PlaylistsPage.js';
 import { DiscoverPage } from './pages/DiscoverPage.js';
@@ -50,7 +51,7 @@ function Shell() {
   `;
 }
 
-/** Ordre des providers : réglages → toasts → UI → playlists → historique → lecteur → découvertes. */
+/** Ordre des providers : réglages → toasts → UI → playlists → historique → lecteur → découvertes → fichiers. */
 export default function App() {
   return html`
     <${SettingsProvider}>
@@ -60,7 +61,9 @@ export default function App() {
             <${HistoryProvider}>
               <${PlayerProvider}>
                 <${DiscoverProvider}>
-                  <${Shell} />
+                  <${LibraryProvider}>
+                    <${Shell} />
+                  <//>
                 <//>
               <//>
             <//>

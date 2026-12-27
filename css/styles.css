@@ -433,3 +433,30 @@ img { display: block; max-width: 100%; }
 
 /* Mode expérimental « contrôles natifs » : la vidéo du lecteur agrandi devient cliquable. */
 .dock--open .dock__video iframe { pointer-events: auto; }
+
+/* ───────────── Recherche détaillée, thèmes, fichiers ───────────── */
+.kinds { display: flex; gap: 8px; max-width: 720px; margin: 10px auto 0; overflow-x: auto; scrollbar-width: none; }
+.kinds::-webkit-scrollbar { display: none; }
+.kinds .chip { flex: none; padding: 6px 13px; font-size: .88rem; }
+.chip--on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 650; }
+.cover { flex: none; width: 64px; height: 64px; display: grid; place-items: center; border-radius: 10px; overflow: hidden; background: var(--surface-2); color: var(--muted); }
+.cover img { width: 100%; height: 100%; object-fit: cover; }
+.cover--round { border-radius: 50%; }
+.card > .icon { flex: none; margin-right: 8px; color: var(--muted); }
+.album-chip { flex: none; width: 116px; display: grid; gap: 4px; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; scroll-snap-align: start; }
+.album-chip img { width: 116px; height: 116px; border-radius: 10px; object-fit: cover; background: var(--surface-2); }
+.pl-card__cover { position: relative; }
+.pl-card__cover--auto { background: rgba(255, 122, 89, .15); color: var(--accent); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.tile {
+  min-height: 72px; padding: 12px; display: flex; align-items: flex-end;
+  border: 0; border-radius: var(--radius); cursor: pointer;
+  color: #fff; font-weight: 650; text-align: left; line-height: 1.2;
+  background: linear-gradient(135deg, hsl(var(--h) 52% 38%), hsl(calc(var(--h) + 35) 48% 22%));
+}
+.tile:active { transform: scale(.98); }
+.dock__cover { position: absolute; inset: 0; background: #000; }
+.dock__cover img { width: 100%; height: 100%; object-fit: contain; }
+.searchbar__field { min-width: 0; }
+.pl-controls + .hint { margin: 0 2px 12px; }
+.toast { width: max-content; }

@@ -123,6 +123,16 @@ export function SettingsSheet({ onClose }) {
       <section class="settings-group">
         <h3>Expérimental</h3>
         <${Switch}
+          label="Mode PiP (iPhone)"
+          hint="La lecture ouvre directement la vidéo en plein écran : il reste à quitter l’app pour passer en petite fenêtre. Le plein écran peut se rouvrir à chaque titre. L’app se recharge quand tu changes ce réglage."
+          checked=${settings.pipMode}
+          onChange=${(v) => {
+            set({ pipMode: v });
+            // Les options du lecteur YouTube sont fixées à sa création : on recharge (file et position gardées).
+            setTimeout(() => location.reload(), 500);
+          }}
+        />
+        <${Switch}
           label="Contrôles YouTube natifs (plein écran / PiP)"
           hint="Rend la vidéo cliquable dans le lecteur agrandi et affiche le bouton plein écran de YouTube. Sur iPhone, quitter l’app depuis le plein écran peut lancer l’image dans l’image. Fermer puis rouvrir l’app après avoir changé ce réglage."
           checked=${settings.nativeControls}
