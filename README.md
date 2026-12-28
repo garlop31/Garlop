@@ -85,6 +85,8 @@ Mis en œuvre :
 - **Reprise** : la position est sauvegardée. Si la lecture est coupée sans action de l'utilisateur, un bandeau « Reprendre » apparaît ; au retour dans l'app, la reprise est automatique (option). Au redémarrage, la dernière file et la dernière position sont restaurées sans lancer le son.
 - **Wake Lock** : écran allumé tant que la vidéo plein écran est affichée et en lecture (option).
 
+- **Mode PiP** (Réglages › Expérimental) : la lecture ouvre le plein écran natif de l'iPhone. Un lecteur YouTube neuf est gardé en réserve et mis en place à l'appui suivant dans Onde, car le lecteur reste bloqué « en plein écran » après un changement de titre (défaut iOS, WebKit 304056).
+
 Limites dues à la plateforme, pas au code : un iframe YouTube est un lecteur tiers. Les conditions de YouTube restreignent la lecture en arrière-plan des embeds, et iOS/Safari coupe souvent l'audio d'un iframe à l'extinction de l'écran. Android/Chrome avec l'app installée est le cas le plus favorable. Quand le système coupe quand même la lecture, le mode de reprise prend le relais.
 
 ## Données locales
