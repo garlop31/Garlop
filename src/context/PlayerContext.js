@@ -21,7 +21,7 @@ import { useHistory } from './HistoryContext.js';
  * ╔══════════════════════════════════════════════════════════════════════════╗
  * ║ Moteur de lecture                                                        ║
  * ║  - file d'attente (queue) + ordre de lecture (order) + position (pos)    ║
- * ║  - un SEUL lecteur YouTube IFrame, jamais recréé : l'élément hôte est    ║
+ * ║  - un SEUL lecteur YouTube IFrame actif (mode PiP : voir freshen) ; hôte ║
  * ║    fourni par le composant Dock (hostRef), React n'y touche pas.         ║
  * ║  - Media Session, reprise après interruption, audio silencieux.          ║
  * ║ Deux contextes : l'état « lent » (titre, lecture…) et le temps (500 ms), ║
@@ -162,6 +162,9 @@ export function PlayerProvider({ children }) {
 
   const hostRef = useRef(null);          // <div> fourni par le Dock
   const ytRef = useRef(null);            // instance YT.Player
+  const slotRef = useRef(null);          // { yt, box, ready } du lecteur actif
+  const spareRef = useRef(null);         // lecteur de réserve (mode PiP), voir freshen()
+  const usedRef = useRef(false);         // le lecteur actif a déjà lancé un titre
   const localRef = useRef(null);         // lecteur des fichiers de l'utilisateur (hors ligne)
   const userPausedRef = useRef(true);    // true = l'arrêt vient de l'utilisateur
   const lastPosRef = useRef(state.startAt || 0);
@@ -171,6 +174,7 @@ export function PlayerProvider({ children }) {
   const silentRef = useRef(null);
   const actionsRef = useRef({});
   const handlers = useRef({});           // dernières versions des callbacks, pour le lecteur local
+  const earlyNonce = useRef(-1);         // titre déjà enchaîné en avance (mode PiP)
   const localNonce = useRef(-1);         // dernière demande déjà confiée au lecteur local
   const listenRef = useRef({ track: null, secs: 0, done: false }); // écoute en cours (historique)
 
@@ -199,39 +203,53 @@ export function PlayerProvider({ children }) {
     listenRef.current = { track: null, secs: 0, done: false };
   }
 
-  /* ---- 1. Création du lecteur YouTube (une seule fois) ---- */
+  /** Crée un lecteur YouTube dans l'hôte. `spare` : lecteur de réserve, invisible (mode PiP). */
+  function createYT(YT, { spare = false } = {}) {
+    const mount = document.createElement('div'); // YouTube remplace ce nœud par l'iframe
+    const box = document.createElement('div');
+    if (spare) box.className = 'yt-spare';
+    box.appendChild(mount);
+    hostRef.current.appendChild(box);
+    // Mode « contrôles YouTube natifs » (réglage, lu au démarrage) : affiche le bouton plein
+    // écran de YouTube. Sur iPhone, le plein écran natif permet l'image dans l'image (PiP).
+    // « Mode PiP » : playsinline 0 → l'iPhone ouvre la vidéo en plein écran natif dès la lecture.
+    const pip = !!live.current.settings.pipMode;
+    const native = pip || !!live.current.settings.nativeControls;
+    const playerVars = {
+      playsinline: pip ? 0 : 1, controls: native ? 1 : 0, rel: 0, modestbranding: 1,
+      iv_load_policy: 3, disablekb: native ? 0 : 1, fs: native ? 1 : 0,
+    };
+    if (location.protocol.startsWith('http')) playerVars.origin = location.origin;
+
+    const slot = { yt: null, box, ready: false };
+    // Un fichier local est en cours, ou ce lecteur n'est pas (ou plus) l'actif : on ignore.
+    const active = () => ytRef.current === slot.yt && !isLocalId(live.current.track?.id);
+    slot.yt = new YT.Player(mount, {
+      width: '100%',
+      height: '100%',
+      playerVars,
+      events: {
+        onReady: (e) => {
+          slot.ready = true;
+          e.target.setVolume(live.current.volume);
+          if (ytRef.current === slot.yt) setReady(true);
+        },
+        onStateChange: (e) => { if (active()) onYTState(e.data); },
+        onError: (e) => { if (active()) onYTError(e.data); },
+      },
+    });
+    return slot;
+  }
+
+  /* ---- 1. Création du lecteur YouTube ---- */
   useEffect(() => {
     let cancelled = false;
     loadYouTubeAPI()
       .then((YT) => {
         if (cancelled || !hostRef.current || ytRef.current) return;
-        const mount = document.createElement('div'); // YouTube remplace ce nœud par l'iframe
-        hostRef.current.appendChild(mount);
-        // Mode « contrôles YouTube natifs » (réglage, lu au démarrage) : affiche le bouton plein
-        // écran de YouTube. Sur iPhone, le plein écran natif permet l'image dans l'image (PiP).
-        // « Mode PiP » : playsinline 0 → l'iPhone ouvre la vidéo en plein écran natif dès la lecture.
-        const pip = !!live.current.settings.pipMode;
-        const native = pip || !!live.current.settings.nativeControls;
-        const playerVars = {
-          playsinline: pip ? 0 : 1, controls: native ? 1 : 0, rel: 0, modestbranding: 1,
-          iv_load_policy: 3, disablekb: native ? 0 : 1, fs: native ? 1 : 0,
-        };
-        if (location.protocol.startsWith('http')) playerVars.origin = location.origin;
-
-        ytRef.current = new YT.Player(mount, {
-          width: '100%',
-          height: '100%',
-          playerVars,
-          events: {
-            onReady: (e) => {
-              e.target.setVolume(live.current.volume);
-              setReady(true);
-            },
-            // Un fichier local est en cours : les événements de l'iframe ne nous concernent plus.
-            onStateChange: (e) => { if (!isLocalId(live.current.track?.id)) onYTState(e.data); },
-            onError: (e) => { if (!isLocalId(live.current.track?.id)) onYTError(e.data); },
-          },
-        });
+        const slot = createYT(YT);
+        slotRef.current = slot;
+        ytRef.current = slot.yt;
       })
       .catch((err) => {
         if (cancelled) return;
@@ -241,12 +259,33 @@ export function PlayerProvider({ children }) {
     return () => { cancelled = true; };
   }, [attempt]);
 
+  /**
+   * Mode PiP, après un changement de titre : iOS sort du plein écran, mais le lecteur YouTube croit
+   * y être encore et ne le rouvre plus. On ne peut pas le corriger de l'extérieur, donc on prépare
+   * un lecteur neuf en réserve, et on le met en place au prochain appui dans Onde (un appui dans la
+   * page prouve qu'on n'est pas en plein écran). Renvoie true si le lecteur vient d'être remplacé.
+   */
+  function freshen() {
+    const spare = spareRef.current;
+    if (!live.current.settings.pipMode || !spare?.ready || document.visibilityState !== 'visible') return false;
+    const old = slotRef.current;
+    slotRef.current = spare;
+    ytRef.current = spare.yt; // d'abord : les derniers événements de l'ancien sont ignorés
+    spareRef.current = null;
+    usedRef.current = false;
+    spare.box.className = '';
+    try { old.yt.destroy(); } catch { /* déjà détruit */ }
+    old.box.remove();
+    return true;
+  }
+
   function onYTState(code) {
     // 0 terminé · 1 lecture · 2 pause · 3 mise en mémoire tampon · 5 prêt (cued)
     if (code === 1) {
       setPlaying(true);
       setBuffering(false);
       userPausedRef.current = false;
+      if (!isLocalId(live.current.track?.id)) usedRef.current = true;
       errorStreak.current = 0;
       clearTimeout(watchdog.current);
       setInterrupted(null);
@@ -264,7 +303,7 @@ export function PlayerProvider({ children }) {
     } else if (code === 0) {
       setPlaying(false);
       setBuffering(false);
-      if (nextPos(live.current.state, true) != null) dispatch({ type: 'NEXT', auto: true });
+      if (earlyNonce.current !== live.current.state.nonce && nextPos(live.current.state, true) != null) dispatch({ type: 'NEXT', auto: true });
     } else if (code === 5) {
       setPlaying(false);
       setBuffering(false);
@@ -333,6 +372,11 @@ export function PlayerProvider({ children }) {
       else yt.cueVideoById(opts);
     } catch { /* lecteur pas prêt : l'effet repartira à ready */ }
 
+    // Mode PiP : dès le 2e titre dans le même lecteur, on en prépare un neuf (voir freshen).
+    if (!local && autoplay && live.current.settings.pipMode) {
+      if (usedRef.current && !spareRef.current && window.YT?.Player) spareRef.current = createYT(window.YT, { spare: true });
+    }
+
     // Garde-fou : si la lecture n'a pas démarré après 5 s (autoplay bloqué en arrière-plan…),
     // on propose la reprise plutôt que de rester silencieux.
     clearTimeout(watchdog.current);
@@ -365,6 +409,16 @@ export function PlayerProvider({ children }) {
             L.done = true;
             live.current.recordListen(L.track, 'play');
           }
+        }
+        // Mode PiP : on enchaîne juste AVANT la fin. Une vidéo qui se termine fait sortir l'iPhone
+        // du plein écran ; en la remplaçant pendant qu'elle joue, il a une chance de rester ouvert.
+        const S = live.current;
+        if (S.settings.pipMode && !isLocalId(S.track?.id) && dur > 30 && dur - cur < 1.2 && cur <= dur
+            && Date.now() > ignorePauseUntil.current + 3000 // position du titre précédent encore affichée
+            && earlyNonce.current !== S.state.nonce && nextPos(S.state, true) != null) {
+          earlyNonce.current = S.state.nonce;
+          dispatch({ type: 'NEXT', auto: true });
+          return;
         }
         n += 1;
         if (n % 6 === 0) saveJSON(KEYS.position, Math.floor(cur));
@@ -571,6 +625,34 @@ export function PlayerProvider({ children }) {
     setAttempt((a) => a + 1);
   }, []);
 
+  // Appui dans Onde (et non depuis CarPlay / l'écran verrouillé, qui passent par actionsRef) :
+  // en mode PiP, c'est le moment de remplacer un lecteur resté bloqué « en plein écran ».
+  const tap = useMemo(() => {
+    const reload = () => { // lecteur neuf : il faut lui redonner le titre
+      const t = live.current.track;
+      if (!t?.id) return;
+      userPausedRef.current = false;
+      ignorePauseUntil.current = Date.now() + 1500;
+      setInterrupted(null);
+      ytRef.current.loadVideoById({ videoId: t.id, startSeconds: lastPosRef.current });
+    };
+    const isYT = () => !isLocalId(live.current.track?.id);
+    const start = (fallback) => () => { if (isYT() && freshen()) reload(); else fallback(); };
+    const change = (fn) => (...args) => { freshen(); fn(...args); };
+    return {
+      play: start(play),
+      resume: start(resume),
+      toggle: () => (live.current.playing ? pause() : start(toggle)()),
+      next: () => { if (nextPos(live.current.state, false) != null) freshen(); next(); },
+      jumpTo: change(jumpTo),
+      playQueue: change(playQueue),
+      prev: () => {
+        if (lastPosRef.current > CONFIG.SKIP_BACK_RESTART_AFTER_S) prev();
+        else change(prev)();
+      },
+    };
+  }, [play, pause, resume, toggle, next, prev, jumpTo, playQueue]);
+
   actionsRef.current = { play, pause, next, prev, seek, seekBy, resume };
 
   /* ----------------------------------------------------------------- Valeurs */
@@ -581,12 +663,12 @@ export function PlayerProvider({ children }) {
       queue: state.queue, order: state.order, pos: state.pos,
       shuffle: state.shuffle, repeat: state.repeat,
       playing, buffering, volume, ready, apiError, interrupted,
-      playQueue, jumpTo, setUpcoming, toggle, play, pause, resume, next, prev, seek, seekBy,
+      ...tap, setUpcoming, pause, seek, seekBy,
       setVolume, toggleShuffle, cycleRepeat, retryPlayer,
     }),
     [track, state.queue, state.order, state.pos, state.shuffle, state.repeat,
       playing, buffering, volume, ready, apiError, interrupted,
-      playQueue, jumpTo, setUpcoming, toggle, play, pause, resume, next, prev, seek, seekBy,
+      tap, setUpcoming, pause, seek, seekBy,
       setVolume, toggleShuffle, cycleRepeat, retryPlayer]
   );
 

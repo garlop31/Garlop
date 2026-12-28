@@ -460,3 +460,6 @@ img { display: block; max-width: 100%; }
 .searchbar__field { min-width: 0; }
 .pl-controls + .hint { margin: 0 2px 12px; }
 .toast { width: max-content; }
+
+/* Mode PiP : lecteur YouTube de réserve, prêt mais invisible (voir PlayerContext, freshen). */
+.yt-spare { visibility: hidden; }
