@@ -164,7 +164,6 @@ export function PlayerProvider({ children }) {
   const ytRef = useRef(null);            // instance YT.Player
   const slotRef = useRef(null);          // { yt, box, ready } du lecteur actif
   const spareRef = useRef(null);         // lecteur de réserve (mode PiP), voir freshen()
-  const usedRef = useRef(false);         // le lecteur actif a déjà lancé un titre
   const localRef = useRef(null);         // lecteur des fichiers de l'utilisateur (hors ligne)
   const userPausedRef = useRef(true);    // true = l'arrêt vient de l'utilisateur
   const lastPosRef = useRef(state.startAt || 0);
@@ -241,6 +240,14 @@ export function PlayerProvider({ children }) {
     return slot;
   }
 
+  /** Mode PiP : le lecteur actif a démarré, on en prépare un neuf pour le prochain appui (voir freshen). */
+  function prepareSpare() {
+    if (!live.current.settings.pipMode || isLocalId(live.current.track?.id) || spareRef.current) return;
+    setTimeout(() => {
+      if (!spareRef.current && hostRef.current && window.YT?.Player) spareRef.current = createYT(window.YT, { spare: true });
+    }, 1000); // laisse d'abord le titre en cours se charger
+  }
+
   /* ---- 1. Création du lecteur YouTube ---- */
   useEffect(() => {
     let cancelled = false;
@@ -272,7 +279,6 @@ export function PlayerProvider({ children }) {
     slotRef.current = spare;
     ytRef.current = spare.yt; // d'abord : les derniers événements de l'ancien sont ignorés
     spareRef.current = null;
-    usedRef.current = false;
     spare.box.className = '';
     try { old.yt.destroy(); } catch { /* déjà détruit */ }
     old.box.remove();
@@ -285,7 +291,7 @@ export function PlayerProvider({ children }) {
       setPlaying(true);
       setBuffering(false);
       userPausedRef.current = false;
-      if (!isLocalId(live.current.track?.id)) usedRef.current = true;
+      prepareSpare();
       errorStreak.current = 0;
       clearTimeout(watchdog.current);
       setInterrupted(null);
@@ -371,11 +377,6 @@ export function PlayerProvider({ children }) {
       if (autoplay) yt.loadVideoById(opts);
       else yt.cueVideoById(opts);
     } catch { /* lecteur pas prêt : l'effet repartira à ready */ }
-
-    // Mode PiP : dès le 2e titre dans le même lecteur, on en prépare un neuf (voir freshen).
-    if (!local && autoplay && live.current.settings.pipMode) {
-      if (usedRef.current && !spareRef.current && window.YT?.Player) spareRef.current = createYT(window.YT, { spare: true });
-    }
 
     // Garde-fou : si la lecture n'a pas démarré après 5 s (autoplay bloqué en arrière-plan…),
     // on propose la reprise plutôt que de rester silencieux.
